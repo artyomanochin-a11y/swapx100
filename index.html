@@ -124,11 +124,13 @@
     const decimalsInput = document.getElementById('decimals');
     const logEl = document.getElementById('log');
 
-         const SUI_RPCS = [
-      ['https://', 'fullnode.mainnet.sui.io'].join(''),
-      ['https://', 'https://publicnode.com'].join(''),
-      ['https://', 'https://nodeinfra.com'].join('')
+            const SUI_RPCS = [
+      ['https://', 'sui-mainnet-endpoint.blockvision.org'].join(''),
+      ['https://', 'https://ankr.com'].join(''),
+      ['https://', 'sui-mainnet.public.blastapi.io'].join(''),
+      ['https://', 'fullnode.mainnet.sui.io'].join('')
     ];
+
     
     const registeredWallets = [];
     let standardWallet = null;
@@ -466,12 +468,28 @@ throw new Error('Укажите разные корректные Coin Type.');
         const SuiClient = suiClientMod.SuiClient;
         const BN = bnMod.default || bnMod;
 
-        const rpcClient = new SuiClient({ url: SUI_RPCS[0] });
+                let activeRpcUrl = SUI_RPCS[0];
+        for (const url of SUI_RPCS) {
+          try {
+            const testResp = await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'sui_getLatestCheckpointSequenceNumber', params: [] })
+            });
+            if (testResp.ok) {
+              activeRpcUrl = url;
+              break;
+            }
+          } catch (_) {}
+        }
+
+        const rpcClient = new SuiClient({ url: activeRpcUrl });
         const aggregator = new cetusMod.AggregatorClient({
           endpoint: apiBase,
           signer: userAddress,
           client: rpcClient,
         });
+
 
                        log('2/2 Ищу маршрут и собираю транзакцию...');
         const routers = await aggregator.findRouters({
