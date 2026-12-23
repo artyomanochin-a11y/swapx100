@@ -311,57 +311,45 @@ const slippage = (parseFloat(document.getElementById('slippage').value.replace('
 if (!from || !target || from === target) {
 throw new Error('Укажите разные корректные Coin Type.');
 }
-const rawAmount = BigInt(Math.round(amountFloat * (10 ** decimals))).toString();
-log('Загружаю модули Sui и Cetus...');
-const cdn = ['https://', 'esm.sh/'].join('');
-const [txMod, cetusMod, bnMod] = await Promise.all([
-import(cdn + '@mysten/sui@1.14.0/transactions'),
-import(cdn + '@cetusprotocol/aggregator-sdk@0.3.1'),
-import(cdn + 'bn.js@5.2.1')
-]);
-const aggregator = new cetusMod.AggregatorClient({
-endpoint: ['https://', 'api-sui.cetus.zone/router_v3/find_routes'].join(''),
-});
-log('Ищу маршрут через пулы Cetus...');
-const routers = await aggregator.findRouters({
-from,
-target,
-amount: new (bnMod.default || bnMod)(rawAmount),
-byAmountIn: true,
-});
-if (!routers || routers.insufficientLiquidity) {
-throw new Error('Маршрут не найден или недостаточно ликвидности.');
-}
-log('Собираю транзакцию...');
-const txb = new txMod.Transaction();
-txb.setSender(userAddress);
-await aggregator.fastRouterSwap({
-routers,
-txb,
-slippage,
-});
-log('Подтвердите транзакцию в OKX Wallet...');
-let result;
-if (standardWallet && standardWallet.features['sui:signAndExecuteTransaction']) {
-result = await standardWallet.features['sui:signAndExecuteTransaction'].signAndExecuteTransaction({
-transaction: txb,
-account: standardAccount,
-chain: 'sui:mainnet',
-});
-} else {
-result = await window.okxwallet.sui.signAndExecuteTransaction({
-transaction: txb,
-});
-}
-log(`Своп выполнен!\nDigest: ${result.digest}`);
-await loadWalletCoins(userAddress);
-} catch (err) {
-log('Ошибка свопа:\n' + (err?.message || JSON.stringify(err)));
-} finally {
-swapBtn.disabled = false;
-}
-});
-log('1. Готово. Нажмите «Подключить OKX Wallet (Sui)».');
+        const rawAmount = BigInt(Math.round(amountFloat * (10 ** decimals))).toString();
+
+        log('1/3 Ищу маршрут через API Cetus...');
+        const routeUrl = new URL('https://cetus.zone');
+        routeUrl.searchParams.set('from', from);
+        routeUrl.searchParams.set('target', target);
+        routeUrl.searchParams.set('amount', rawAmount);
+        routeUrl.searchParams.set('by_amount_in', 'true');
+
+        const routeResp = await fetch(routeUrl.toString());
+        if (!routeResp.ok) {
+          throw new Error('API Cetus вернул статус ' + routeResp.status + ' (проверьте VPN/регион)');
+        }
+        const routeJson = await routeResp.json();
+        if (routeJson.code !== 200 || !routeJson.data) {
+          throw new Error(routeJson.msg || 'Маршрут не найден или недостаточно ликвидности.');
+        }
+
+        log('2/3 Загружаю сборщик транзакций Sui...');
+        const suiMod = await import('https://jsdelivr.net');
+        const Transaction = suiMod.Transaction;
+
+        log('3/3 Подключаю модуль маршрутизации Cetus...');
+        const cetusMod = await import('https://jsdelivr.net');
+        const aggregator = new cetusMod.AggregatorClient({
+          endpoint: 'https://cetus.zone',
+        });
+
+        const txb = new Transaction();
+        txb.setSender(userAddress);
+
+        await aggregator.fastRouterSwap({
+          routers: routeJson.data,
+          txb,
+          slippage,
+        });
+
+        log('Подтвердите транзакцию в OKX Wallet...');
+
  </script>
 </body>
 </html>
