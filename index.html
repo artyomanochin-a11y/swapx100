@@ -75,12 +75,8 @@
     <div id="account" class="addr"></div>
     <button id="refreshBtn" class="refresh" type="button" style="display:none;">Обновить балансы кошелька</button>
 
-    <label>Отдаете (из кошелька или свой контракт)</label>
-    <select id="fromSelect">
-      <option value="0x2::sui::SUI">SUI (основной токен)</option>
-      <option value="0x06864a6f921804860930db6ddbe2e16acdf8504495ea7481637a1c8b9a8fe54b::cetus::CETUS">CETUS</option>
-      <option value="0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC">USDC</option>
-    </select>
+        <label>Отдаете (нажмите на монету или вставьте контракт)</label>
+    <div id="fromChips" style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;"></div>
     <input id="fromCoin" value="0x2::sui::SUI" placeholder="Coin Type (0x...::module::TOKEN)" />
 
     <div class="row">
@@ -94,13 +90,10 @@
       </div>
     </div>
 
-    <label>Получаете (из списка или свой контракт)</label>
-    <select id="toSelect">
-      <option value="0x06864a6f921804860930db6ddbe2e16acdf8504495ea7481637a1c8b9a8fe54b::cetus::CETUS">CETUS</option>
-      <option value="0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC">USDC</option>
-      <option value="0x2::sui::SUI">SUI</option>
-    </select>
+    <label>Получаете (нажмите на монету или вставьте контракт)</label>
+    <div id="toChips" style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;"></div>
     <input id="toCoin" value="0x06864a6f921804860930db6ddbe2e16acdf8504495ea7481637a1c8b9a8fe54b::cetus::CETUS" placeholder="Coin Type (0x...::module::TOKEN)" />
+
 
     <label>Проскальзывание (%)</label>
     <input id="slippage" type="number" step="0.1" min="0.1" max="50" value="1" />
@@ -181,18 +174,43 @@
       } catch (_) {}
     }
 
-    fromSelect.addEventListener('change', () => {
-      fromCoinInput.value = fromSelect.value;
-      updateDecimals(fromSelect.value);
-    });
+        const fromChips = document.getElementById('fromChips');
+    const toChips = document.getElementById('toChips');
+
+    function renderChip(container, label, coinType, isFrom) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = label;
+      btn.style.cssText = 'width:auto; margin:0; padding:6px 10px; font-size:12px; background:#21262d; border:1px solid #30363d; border-radius:8px; color:#e6edf3; cursor:pointer;';
+      btn.onclick = () => {
+        if (isFrom) {
+          fromCoinInput.value = coinType;
+          updateDecimals(coinType);
+        } else {
+          toCoinInput.value = coinType;
+        }
+      };
+      container.appendChild(btn);
+    }
+
+    function initDefaultChips() {
+      fromChips.innerHTML = '';
+      toChips.innerHTML = '';
+      const defaults = [
+        { sym: 'SUI', type: '0x2::sui::SUI' },
+        { sym: 'CETUS', type: '0x06864a6f921804860930db6ddbe2e16acdf8504495ea7481637a1c8b9a8fe54b::cetus::CETUS' },
+        { sym: 'USDC', type: '0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC' },
+      ];
+      defaults.forEach(d => {
+        renderChip(fromChips, d.sym, d.type, true);
+        renderChip(toChips, d.sym, d.type, false);
+      });
+    }
+    initDefaultChips();
 
     fromCoinInput.addEventListener('change', () => {
       const val = fromCoinInput.value.trim();
       if (val) updateDecimals(val);
-    });
-
-    toSelect.addEventListener('change', () => {
-      toCoinInput.value = toSelect.value;
     });
 
     async function loadWalletCoins(address) {
@@ -227,28 +245,27 @@
           return b.humanBalance - a.humanBalance;
         });
 
-        fromSelect.innerHTML = '';
+        fromChips.innerHTML = '';
         items.forEach((item) => {
-          const opt = document.createElement('option');
-          opt.value = item.coinType;
-          opt.textContent = `${item.symbol} — ${item.humanBalance.toLocaleString('ru-RU', { maximumFractionDigits: 6 })}`;
-          fromSelect.appendChild(opt);
+          const shortBal = item.humanBalance.toLocaleString('ru-RU', { maximumFractionDigits: 4 });
+          renderChip(fromChips, `${item.symbol} (${shortBal})`, item.coinType, true);
         });
 
         fromCoinInput.value = items[0].coinType;
         decimalsInput.value = items[0].decimals;
 
-        const existingTo = new Set(Array.from(toSelect.options).map(o => o.value));
+        const baseTypes = [
+          '0x2::sui::SUI',
+          '0x06864a6f921804860930db6ddbe2e16acdf8504495ea7481637a1c8b9a8fe54b::cetus::CETUS',
+          '0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC'
+        ];
         items.forEach((item) => {
-          if (!existingTo.has(item.coinType)) {
-            const opt = document.createElement('option');
-            opt.value = item.coinType;
-            opt.textContent = `${item.symbol} (в кошельке: ${item.humanBalance.toLocaleString('ru-RU', { maximumFractionDigits: 4 })})`;
-            toSelect.appendChild(opt);
+          if (!baseTypes.includes(item.coinType)) {
+            renderChip(toChips, item.symbol, item.coinType, false);
           }
         });
 
-        log(`Кошелек Sui подключен! Загружено монет: ${items.length}.`);
+        log('Кошелек Sui подключен! Загружено монет: ' + items.length);
       } catch (err) {
         log('Кошелек подключен, ошибка балансов:\n' + (err?.message || err));
       }
