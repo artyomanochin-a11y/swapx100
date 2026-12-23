@@ -106,7 +106,7 @@
       <div id="quoteMin" style="color:#8b949e; font-size:12px; margin-top:2px;">—</div>
     </div>
 
-    <button id="quoteBtn" type="button" style="background:#21262d; border:1px solid #30363d;">Узнать курс</button>
+    <button id="quoteBtn" type="button" style="background:#2f81f7; color:#ffffff;">Узнать курс</button>
     <button id="swapBtn" type="button" disabled>Обменять</button>
 
     <div id="log" class="log">Загрузка скриптов...</div>
@@ -466,7 +466,7 @@ throw new Error('Укажите разные корректные Coin Type.');
         const [suiTxMod, suiClientMod, cetusMod, bnMod] = await Promise.all([
           import(cdnBase + '@mysten/sui@1.14.0/transactions/+esm'),
           import(cdnBase + '@mysten/sui@1.14.0/client/+esm'),
-          import(cdnBase + '@cetusprotocol/aggregator-sdk@1.1.12/+esm'),
+          import(cdnBase + '@cetusprotocol/aggregator-sdk@latest/+esm'),
           import(cdnBase + 'bn.js@5.2.1/+esm')
         ]);
 
