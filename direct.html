@@ -546,7 +546,7 @@ if (!resolvedSwap) return;
 const amtFloat = parseFloat(amountInput.value.replace(',', '.'));
 const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))).toString();
 log('1/2 Собираю монеты ' + resolvedSwap.payCoinType.split('::').pop() + ' в кошельке...');
-const coins = await rpc('suix_getCoins', [userAddress, resolvedSwap.payCoinType, null, 50]);
+const coins = await rpc('suix_getCoins', [userAddress, resolvedSwap.payCoinType, null, null]);
 if (!coins.data || !coins.data.length) {
 throw new Error('В кошельке нет монет ' + resolvedSwap.payCoinType.split('::').pop());
 }
