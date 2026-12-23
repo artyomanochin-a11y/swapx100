@@ -138,7 +138,10 @@
       logEl.textContent = text;
     }
 
-    // Перехват кошельков по стандарту Wallet Standard без внешних библиотек
+    window.onerror = function(msg, url, line) {
+      log('Ошибка JS (строка ' + line + '): ' + msg);
+    };
+
     function registerWallet(wallet) {
       if (wallet && !registeredWallets.includes(wallet)) {
         registeredWallets.push(wallet);
@@ -153,7 +156,6 @@
       detail: { register: registerWallet }
     }));
 
-    // Прямые запросы к RPC Sui (без внешних SDK)
     async function suiRpc(method, params) {
       const resp = await fetch(SUI_RPC, {
         method: 'POST',
@@ -255,7 +257,6 @@
     connectBtn.addEventListener('click', async () => {
       log('Подключаюсь к OKX Wallet...');
       try {
-        // Небольшая пауза на случай отложенной инъекции провайдера в мобильном браузере
         for (let i = 0; i < 10; i++) {
           if (registeredWallets.length > 0 || (window.okxwallet && window.okxwallet.sui)) break;
           await new Promise(r => setTimeout(r, 150));
@@ -268,8 +269,8 @@
           standardWallet = stdOkx;
           standardAccount = res.accounts[0];
           userAddress = standardAccount.address;
-} else if (window.okxwallet && window.okxwallet.sui) {
-const res = await window.okxwallet.sui.connect();
+        } else if (window.okxwallet && window.okxwallet.sui) {
+          const res = await window.okxwallet.sui.connect();
 userAddress = res.address;
 } else {
 const foundKeys = Object.keys(window).filter(k => /okx|sui|wallet/i.test(k)).join(', ');
@@ -301,10 +302,11 @@ throw new Error('Укажите разные корректные Coin Type.');
 }
 const rawAmount = BigInt(Math.round(amountFloat * (10 ** decimals))).toString();
 log('Загружаю модуль транзакций и роутер Cetus...');
+const cdnBase = 'jsdelivr.net';
 const [txMod, cetusMod, bnMod] = await Promise.all([
-import('jsdelivr.net'),
-import('jsdelivr.net'),
-import('jsdelivr.net')
+import(cdnBase + '@mysten/sui@1.14.0/transactions/+esm'),
+import(cdnBase + '@cetusprotocol/aggregator-sdk@0.3.1/+esm'),
+import(cdnBase + 'bn.js@5.2.1/+esm')
 ]);
 const Transaction = txMod.Transaction;
 const AggregatorClient = cetusMod.AggregatorClient;
