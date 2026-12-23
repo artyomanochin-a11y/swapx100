@@ -147,7 +147,7 @@
     window.appLog('1. Интерфейс готов. Нажмите «Подключить OKX Wallet».');
   </script>
 
-  <!-- 2. Модуль Web3 (Sui + OKX Wallet + Cetus Aggregator) -->
+    <!-- 2. Модуль Web3 (Sui + OKX Wallet + Cetus Aggregator) -->
   <script type="module">
     import { Transaction } from 'https://esm.sh';
     import { SuiClient, getFullnodeUrl } from 'https://esm.sh';
@@ -240,7 +240,6 @@
       }
     }
 
-    // Ожидание инициализации провайдера OKX Wallet в мобильном dApp-браузере
     async function waitForOkxProvider(timeoutMs = 2500) {
       const start = Date.now();
       while (Date.now() - start < timeoutMs) {
@@ -253,83 +252,100 @@
       return null;
     }
 
-connectBtn.addEventListener('click', async () => {
-window.appLog('Ищу OKX Wallet...');
-try {
-const provider = await waitForOkxProvider();
-if (!provider) {
-window.appLog('OKX Wallet не обнаружен. Убедитесь, что в верхнем меню кошелька выбран профиль с сетью Sui.');
-return;
-}
-if (provider.type === 'standard') {
-const res = await provider.wallet.features['standard:connect'].connect();
-standardWallet = provider.wallet;
-standardAccount = res.accounts[0];
-userAddress = standardAccount.address;
-} else {
-const res = await provider.wallet.connect();
-userAddress = res.address;
-}
-accountEl.textContent = Адрес: ${userAddress};
-swapBtn.disabled = false;
-refreshBtn.style.display = 'block';
-await loadWalletCoins(userAddress);
-} catch (err) {
-window.appLog('Ошибка подключения: ' + (err?.message || JSON.stringify(err)));
-}
-});
-refreshBtn.addEventListener('click', async () => {
-if (userAddress) await loadWalletCoins(userAddress);
-});
-swapBtn.addEventListener('click', async () => {
-if (!userAddress) return;
-swapBtn.disabled = true;
-try {
-const from = document.getElementById('fromCoin').value.trim();
-const target = document.getElementById('toCoin').value.trim();
-const amountFloat = parseFloat(document.getElementById('amount').value.replace(',', '.'));
-const decimals = parseInt(document.getElementById('decimals').value, 10) || 9;
-const slippage = (parseFloat(document.getElementById('slippage').value.replace(',', '.')) || 1) / 100;
-if (!from || !target || from === target) {
-throw new Error('Укажите разные корректные Coin Type для обмена.');
-}
-const rawAmount = BigInt(Math.round(amountFloat * (10 ** decimals))).toString();
-window.appLog('Ищу маршрут через пулы Cetus...');
-const routers = await aggregator.findRouters({
-from,
-target,
-amount: new BN(rawAmount),
-byAmountIn: true,
-});
-if (!routers || routers.insufficientLiquidity) {
-throw new Error('Маршрут не найден или недостаточно ликвидности.');
-}
-window.appLog('Собираю транзакцию...');
-const txb = new Transaction();
-txb.setSender(userAddress);
-await aggregator.fastRouterSwap({
-routers,
-txb,
-slippage,
-});
-window.appLog('Подтвердите транзакцию в OKX Wallet...');
-let result;
-if (standardWallet && standardWallet.features['sui:signAndExecuteTransaction']) {
-result = await standardWallet.features['sui:signAndExecuteTransaction'].signAndExecuteTransaction({
-transaction: txb,
-account: standardAccount,
-chain: 'sui:mainnet',
-});
-} else if (window.okxwallet && window.okxwallet.sui) {
-result = await window.okxwallet.sui.signAndExecuteTransaction({
-transaction: txb,
-});
-}
-window.appLog(Своп выполнен!\nDigest: ${result.digest}\nhttps://suiscan.xyz{result.digest});
-await loadWalletCoins(userAddress);
-} catch (err) {
-window.appLog('Ошибка свопа:\n' + (err?.message || JSON.stringify(err)));
-} finally {
-swapBtn.disabled = false;
-}
-});
+    connectBtn.addEventListener('click', async () => {
+      window.appLog('Ищу OKX Wallet...');
+      try {
+        const provider = await waitForOkxProvider();
+        if (!provider) {
+          window.appLog('OKX Wallet не обнаружен. Проверьте, что в браузере OKX выбрана сеть Sui.');
+          return;
+        }
+
+        if (provider.type === 'standard') {
+          const res = await provider.wallet.features['standard:connect'].connect();
+          standardWallet = provider.wallet;
+          standardAccount = res.accounts[0];
+          userAddress = standardAccount.address;
+        } else {
+          const res = await provider.wallet.connect();
+          userAddress = res.address;
+        }
+
+        accountEl.textContent = `Адрес: ${userAddress}`;
+        swapBtn.disabled = false;
+        refreshBtn.style.display = 'block';
+        await loadWalletCoins(userAddress);
+      } catch (err) {
+        window.appLog('Ошибка подключения: ' + (err?.message || JSON.stringify(err)));
+      }
+    });
+
+    refreshBtn.addEventListener('click', async () => {
+      if (userAddress) await loadWalletCoins(userAddress);
+    });
+
+    swapBtn.addEventListener('click', async () => {
+      if (!userAddress) return;
+      swapBtn.disabled = true;
+
+      try {
+        const from = document.getElementById('fromCoin').value.trim();
+        const target = document.getElementById('toCoin').value.trim();
+        const amountFloat = parseFloat(document.getElementById('amount').value.replace(',', '.'));
+        const decimals = parseInt(document.getElementById('decimals').value, 10) || 9;
+        const slippage = (parseFloat(document.getElementById('slippage').value.replace(',', '.')) || 1) / 100;
+
+        if (!from || !target || from === target) {
+          throw new Error('Укажите разные корректные Coin Type для обмена.');
+        }
+
+        const rawAmount = BigInt(Math.round(amountFloat * (10 ** decimals))).toString();
+
+        window.appLog('Ищу маршрут через пулы Cetus...');
+        const routers = await aggregator.findRouters({
+          from,
+          target,
+          amount: new BN(rawAmount),
+          byAmountIn: true,
+        });
+
+        if (!routers || routers.insufficientLiquidity) {
+          throw new Error('Маршрут не найден или недостаточно ликвидности.');
+        }
+
+        window.appLog('Собираю транзакцию...');
+        const txb = new Transaction();
+        txb.setSender(userAddress);
+
+        await aggregator.fastRouterSwap({
+          routers,
+          txb,
+          slippage,
+        });
+
+        window.appLog('Подтвердите транзакцию в OKX Wallet...');
+        let result;
+        if (standardWallet && standardWallet.features['sui:signAndExecuteTransaction']) {
+          result = await standardWallet.features['sui:signAndExecuteTransaction'].signAndExecuteTransaction({
+            transaction: txb,
+            account: standardAccount,
+            chain: 'sui:mainnet',
+          });
+        } else if (window.okxwallet && window.okxwallet.sui) {
+          result = await window.okxwallet.sui.signAndExecuteTransaction({
+            transaction: txb,
+          });
+        }
+
+        window.appLog(`Своп выполнен!\nDigest: ${result.digest}\nhttps://suiscan.xyz{result.digest}`);
+        await loadWalletCoins(userAddress);
+      } catch (err) {
+        window.appLog('Ошибка свопа:\n' + (err?.message || JSON.stringify(err)));
+      } finally {
+        swapBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
+
