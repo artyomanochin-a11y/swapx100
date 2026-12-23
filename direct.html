@@ -137,18 +137,19 @@
   </div>
 
   <script>
-                    const RPCS = [
+           const RPCS = [
       ['https://', 'fullnode.mainnet.sui.io'].join(''),
       ['https://', 'publicnode.com'].join(''),
       ['https://', 'sui-mainnet-endpoint.blockvision.org'].join(''),
-      ['https://', 'nodeinfra.com'].join('')
+      ['https://', 'nodeinfra.com'].join(''),
+      ['https://', 'mainnet.suiet.app'].join('')
     ];
 
-
     async function rpc(method, params) {
+      const errors = [];
       const calls = RPCS.map(async function(url) {
         const controller = new AbortController();
-        const timer = setTimeout(function() { controller.abort(); }, 5000);
+        const timer = setTimeout(function() { controller.abort(); }, 15000);
         try {
           const r = await fetch(url, {
             method: 'POST',
@@ -160,12 +161,21 @@
           const j = await r.json();
           if (j.error) throw new Error(j.error.message);
           return j.result;
+        } catch (err) {
+          errors.push(url.replace('https://', '') + ': ' + (err.name === 'AbortError' ? 'таймаут 15с' : err.message));
+          throw err;
         } finally {
           clearTimeout(timer);
         }
       });
-      return Promise.any(calls);
+
+      try {
+        return await Promise.any(calls);
+      } catch (_) {
+        throw new Error('Узлы Sui не ответили:\n' + errors.join('\n'));
+      }
     }
+             
 
 
 
