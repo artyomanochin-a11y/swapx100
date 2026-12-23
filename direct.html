@@ -145,28 +145,28 @@
     ];
 
 
-    async function rpc(method, params) {
+        async function rpc(method, params) {
       const errors = [];
-      const calls = RPCS.map(async function(url) {
-        const controller = new AbortController();
-        const timer = setTimeout(function() { controller.abort(); }, 15000);
-        try {
-          const r = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: method, params: params }),
-            signal: controller.signal
-          });
+      const calls = RPCS.map(function(url) {
+        const fetchPromise = fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: method, params: params })
+        }).then(async function(r) {
           if (!r.ok) throw new Error('HTTP ' + r.status);
           const j = await r.json();
           if (j.error) throw new Error(j.error.message);
           return j.result;
-        } catch (err) {
-          errors.push(url.replace('https://', '') + ': ' + (err.name === 'AbortError' ? 'таймаут 15с' : err.message));
+        });
+
+        const timeoutPromise = new Promise(function(_, reject) {
+          setTimeout(function() { reject(new Error('таймаут 5с')); }, 5000);
+        });
+
+        return Promise.race([fetchPromise, timeoutPromise]).catch(function(err) {
+          errors.push(url.replace('https://', '') + ': ' + err.message);
           throw err;
-        } finally {
-          clearTimeout(timer);
-        }
+        });
       });
 
       try {
@@ -175,11 +175,8 @@
         throw new Error('Узлы Sui не ответили:\n' + errors.join('\n'));
       }
     }
-             
 
-
-
-    const CETUS_INTEGRATE = '0x996c4d9480708fb8b92aa7acf819fb0497b5ec8e65ba06601cae2fb6db3312c3';
+     const CETUS_INTEGRATE = '0x996c4d9480708fb8b92aa7acf819fb0497b5ec8e65ba06601cae2fb6db3312c3';
     const CETUS_CONFIG = '0xdaa46292632c3c4d8f31f23ea0f9b36a28ff3677e9684980e4438403a67a3d8f';
     const CETUS_CLMM_PKG = '0x1eabed72c53feb3805120a081dc15963c204dc8d091542592abaf7a35689b2fb';
     const SUI_CLOCK = '0x0000000000000000000000000000000000000000000000000000000000000006';
@@ -545,11 +542,18 @@ await calculateDirectQuote();
 if (!resolvedSwap) return;
 const amtFloat = parseFloat(amountInput.value.replace(',', '.'));
 const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))).toString();
-log('1/2 Собираю монеты ' + resolvedSwap.payCoinType.split('::').pop() + ' в кошельке...');
-const coins = await rpc('suix_getCoins', [userAddress, resolvedSwap.payCoinType, null, null]);
-if (!coins.data || !coins.data.length) {
-throw new Error('В кошельке нет монет ' + resolvedSwap.payCoinType.split('::').pop());
-}
+        log('1/2 Собираю монеты ' + resolvedSwap.payCoinType.split('::').pop() + ' в кошельке...');
+        let coins = await rpc('suix_getCoins', [userAddress, resolvedSwap.payCoinType]).catch(function() { return null; });
+        if (!coins || !coins.data || !coins.data.length) {
+          const allCoins = await rpc('suix_getAllCoins', [userAddress]);
+          const filtered = (allCoins?.data || []).filter(function(c) {
+            return normalizeType(c.coinType) === resolvedSwap.payCoinType;
+          });
+          coins = { data: filtered };
+        }
+        if (!coins.data || !coins.data.length) {
+          throw new Error('В кошельке не найдены объекты монет ' + resolvedSwap.payCoinType.split('::').pop());
+        }
 const gasReserve = resolvedSwap.payCoinType === SUI_TYPE ? 30000000n : 0n;
 let collected = 0n;
 const selectedIds = [];
