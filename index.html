@@ -381,7 +381,7 @@ if (userAddress) loadWalletCoins(userAddress);
       routeUrl.searchParams.set('target', target);
       routeUrl.searchParams.set('amount', rawAmount);
       routeUrl.searchParams.set('by_amount_in', 'true');
-      routeUrl.searchParams.set('v', '1001100');
+      routeUrl.searchParams.set('v', '1999999');
 
       const routeResp = await fetch(routeUrl.toString());
       if (!routeResp.ok) {
@@ -444,7 +444,7 @@ throw new Error('Укажите разные корректные Coin Type.');
         routeUrl.searchParams.set('target', target);
         routeUrl.searchParams.set('amount', rawAmount);
         routeUrl.searchParams.set('by_amount_in', 'true');
-        routeUrl.searchParams.set('v', '1001100');
+        routeUrl.searchParams.set('v', '1999999');
 
         const routeResp = await fetch(routeUrl.toString());
         if (!routeResp.ok) {
