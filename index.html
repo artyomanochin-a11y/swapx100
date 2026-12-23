@@ -503,16 +503,35 @@ throw new Error('Укажите разные корректные Coin Type.');
           throw new Error('Маршрут не найден или недостаточно ликвидности.');
         }
 
-        const txb = new Transaction();
+                const txb = new Transaction();
         txb.setSender(userAddress);
 
-        await aggregator.fastRouterSwap({
+        let inputCoin;
+        if (from === '0x2::sui::SUI') {
+          [inputCoin] = txb.splitCoins(txb.gas, [txb.pure.u64(rawAmount)]);
+        } else {
+          const coinsRes = await rpcClient.getCoins({ owner: userAddress, coinType: from });
+          if (!coinsRes.data || !coinsRes.data.length) {
+            throw new Error('В кошельке не найдены объекты выбранной монеты.');
+          }
+          const primary = txb.object(coinsRes.data[0].coinObjectId);
+          if (coinsRes.data.length > 1) {
+            txb.mergeCoins(primary, coinsRes.data.slice(1).map(c => txb.object(c.coinObjectId)));
+          }
+          [inputCoin] = txb.splitCoins(primary, [txb.pure.u64(rawAmount)]);
+        }
+
+        const targetCoin = await aggregator.routerSwap({
           routers,
           txb,
+          inputCoin,
           slippage,
         });
 
+        txb.transferObjects([targetCoin], txb.pure.address(userAddress));
+
         log('Подтвердите транзакцию в OKX Wallet...');
+
 
 
         let result;
