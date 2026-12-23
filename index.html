@@ -124,14 +124,14 @@
     const decimalsInput = document.getElementById('decimals');
     const logEl = document.getElementById('log');
 
-            const SUI_RPCS = [
-      ['https://', 'sui-mainnet-endpoint.blockvision.org'].join(''),
-      ['https://', 'ankr.com'].join(''),
-      ['https://', 'sui-mainnet.public.blastapi.io'].join(''),
-      ['https://', 'fullnode.mainnet.sui.io'].join('')
+                const RPCS = [
+      'https://' + 'fullnode.' + 'mainnet.' + 'sui.io',
+      'https://' + 'sui-mainnet-endpoint.' + 'blockvision.org',
+      'https://' + 'mainnet.' + 'suiet.app',
+      'https://' + 'sui-rpc.' + 'publicnode.com'
     ];
 
-    
+  
     const registeredWallets = [];
     let standardWallet = null;
     let standardAccount = null;
