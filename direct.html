@@ -542,15 +542,14 @@ await calculateDirectQuote();
 if (!resolvedSwap) return;
 const amtFloat = parseFloat(amountInput.value.replace(',', '.'));
 const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))).toString();
-               log('1/3 Запрашиваю объекты монет ' + resolvedSwap.payCoinType.split('::').pop() + '...');
-        const allCoins = await rpc('suix_getAllCoins', [userAddress, null, 100]);
-        const filtered = (allCoins?.data || []).filter(function(c) {
-          return normalizeType(c.coinType) === resolvedSwap.payCoinType;
-        });
+                       log('1/3 Запрашиваю объекты монет ' + resolvedSwap.payCoinType.split('::').pop() + '...');
+        const coinsRes = await rpc('suix_getCoins', [userAddress, resolvedSwap.payCoinType]);
+        const filtered = coinsRes && coinsRes.data ? coinsRes.data : [];
 
         if (!filtered.length) {
           throw new Error('В кошельке не найдены объекты монет ' + resolvedSwap.payCoinType.split('::').pop());
         }
+
 
         const gasReserve = resolvedSwap.payCoinType === SUI_TYPE ? 30000000n : 0n;
         let collected = 0n;
