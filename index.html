@@ -453,16 +453,17 @@ throw new Error('Укажите разные корректные Coin Type.');
 }
                const rawAmount = BigInt(Math.round(amountFloat * (10 ** decimals))).toString();
 
-               log('1/2 Загружаю модули Sui и Cetus...');
-        const cdnBase = ['https://', 'cdn.jsdelivr.net/npm/'].join('');
+                      log('1/2 Загружаю модули Sui и Cetus...');
+        const cdnBase = ['https://', 'esm.sh/'].join('');
         const apiBase = ['https://', 'api-sui.cetus.zone/router_v3/find_routes'].join('');
 
         const [suiTxMod, suiClientMod, cetusMod, bnMod] = await Promise.all([
-          import(cdnBase + '@mysten/sui@1.14.0/transactions/+esm'),
-          import(cdnBase + '@mysten/sui@1.14.0/client/+esm'),
-          import(cdnBase + '@cetusprotocol/aggregator-sdk@0.3.1/+esm'),
-          import(cdnBase + 'bn.js@5.2.1/+esm')
+          import(cdnBase + '@mysten/sui@1.14.0/transactions'),
+          import(cdnBase + '@mysten/sui@1.14.0/client'),
+          import(cdnBase + '@cetusprotocol/aggregator-sdk@0.3.1'),
+          import(cdnBase + 'bn.js@5.2.1')
         ]);
+
 
         const Transaction = suiTxMod.Transaction;
         const SuiClient = suiClientMod.SuiClient;
