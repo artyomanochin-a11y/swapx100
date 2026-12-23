@@ -98,7 +98,6 @@
     <label>Проскальзывание (%)</label>
     <input id="slippage" type="number" step="0.1" min="0.1" max="50" value="1" />
 
-    <button id="swapBtn" type="button" disabled>Найти курс и обменять</button>
     <div id="quoteBox" style="display:none; margin-top:14px; padding:12px; border-radius:10px; background:#0d1015; border:1px solid #2f81f7; font-size:13px;">
       <div style="color:#8b949e; margin-bottom:4px;">Расчёт по маршруту Cetus:</div>
       <div id="quoteOut" style="font-size:16px; font-weight:700; color:#3fb950;">—</div>
@@ -435,47 +434,47 @@ const slippage = (parseFloat(document.getElementById('slippage').value.replace('
 if (!from || !target || from === target) {
 throw new Error('Укажите разные корректные Coin Type.');
 }
-        const rawAmount = BigInt(Math.round(amountFloat * (10 ** decimals))).toString();
+               const rawAmount = BigInt(Math.round(amountFloat * (10 ** decimals))).toString();
 
-        log('1/3 Ищу маршрут через API Cetus...');
-                const apiBase = ['https://', 'api-sui.cetus.zone/router_v3/find_routes'].join('');
-        const routeUrl = new URL(apiBase);
-        routeUrl.searchParams.set('from', from);
-        routeUrl.searchParams.set('target', target);
-        routeUrl.searchParams.set('amount', rawAmount);
-        routeUrl.searchParams.set('by_amount_in', 'true');
-        routeUrl.searchParams.set('v', '1999999');
-
-        const routeResp = await fetch(routeUrl.toString());
-        if (!routeResp.ok) {
-          throw new Error('API Cetus вернул статус ' + routeResp.status + ' (проверьте VPN/регион)');
-        }
-        const routeJson = await routeResp.json();
-        if (routeJson.code !== 200 || !routeJson.data) {
-          throw new Error(routeJson.msg || 'Маршрут не найден или недостаточно ликвидности.');
-        }
-
-        log('2/3 Загружаю сборщик транзакций Sui...');
+        log('1/2 Загружаю модули Sui и Cetus...');
         const cdnBase = ['https://', 'cdn.jsdelivr.net/npm/'].join('');
-        const suiMod = await import(cdnBase + '@mysten/sui@1.14.0/transactions/+esm');
-        const Transaction = suiMod.Transaction;
+        const apiBase = ['https://', 'api-sui.cetus.zone/router_v3/find_routes'].join('');
 
-                log('3/3 Подключаю модуль маршрутизации Cetus...');
-        const cetusMod = await import(cdnBase + '@cetusprotocol/aggregator-sdk@latest/+esm');
+        const [suiMod, cetusMod, bnMod] = await Promise.all([
+          import(cdnBase + '@mysten/sui@1.14.0/transactions/+esm'),
+          import(cdnBase + '@cetusprotocol/aggregator-sdk@latest/+esm'),
+          import(cdnBase + 'bn.js@5.2.1/+esm')
+        ]);
+
+        const Transaction = suiMod.Transaction;
+        const BN = bnMod.default || bnMod;
         const aggregator = new cetusMod.AggregatorClient({
           endpoint: apiBase,
         });
+
+        log('2/2 Ищу маршрут и собираю транзакцию...');
+        const routers = await aggregator.findRouters({
+          from,
+          target,
+          amount: new BN(rawAmount),
+          byAmountIn: true,
+        });
+
+        if (!routers || routers.insufficientLiquidity) {
+          throw new Error('Маршрут не найден или недостаточно ликвидности.');
+        }
 
         const txb = new Transaction();
         txb.setSender(userAddress);
 
         await aggregator.fastRouterSwap({
-          routers: routeJson.data,
+          routers,
           txb,
           slippage,
         });
 
-                log('Подтвердите транзакцию в OKX Wallet...');
+        log('Подтвердите транзакцию в OKX Wallet...');
+
         let result;
         if (standardWallet && standardWallet.features['sui:signAndExecuteTransaction']) {
           result = await standardWallet.features['sui:signAndExecuteTransaction'].signAndExecuteTransaction({
