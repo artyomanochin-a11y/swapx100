@@ -353,7 +353,7 @@ result = await window.okxwallet.sui.signAndExecuteTransaction({
 transaction: txb,
 });
 }
-log(Своп выполнен!\nDigest: ${result.digest});
+log(`Своп выполнен!\nDigest: ${result.digest}`);
 await loadWalletCoins(userAddress);
 } catch (err) {
 log('Ошибка свопа:\n' + (err?.message || JSON.stringify(err)));
@@ -362,3 +362,6 @@ swapBtn.disabled = false;
 }
 });
 log('1. Готово. Нажмите «Подключить OKX Wallet (Sui)».');
+ </script>
+</body>
+</html>
