@@ -110,10 +110,16 @@
     <label>Получаете — Покупка (выберите из списка или вставьте контракт)</label>
     <div class="chips" id="buyChips"></div>
     <input id="buyCoinInput" value="0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC" placeholder="Coin Type покупки (0x...::module::TOKEN)" />
+    
+    <label>ID пула Cetus (вставьте свой Pool ID или нажмите «Найти пул»)</label>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <input id="poolIdInput" placeholder="0x... (ID пула из Suiscan / OKX)" style="flex:1;" />
+      <button id="findPoolBtn" class="secondary" type="button" style="width:auto; margin-top:6px; white-space:nowrap;">Найти пул</button>
+    </div>
 
-    <label>ID пула Cetus (вставьте свой Pool ID или оставьте пустым для автопоиска)</label>
-    <input id="poolIdInput" placeholder="0x... (ID пула из Suiscan / OKX)" />
+    
 
+    
     <label>Сумма продажи (отдаваемого токена)</label>
     <input id="amountInput" type="number" step="any" min="0.000001" value="0.1" />
 
@@ -131,12 +137,35 @@
   </div>
 
   <script>
-            const RPCS = [
-      'https://' + 'fullnode.mainnet.sui.io',
-      'https://' + 'https://publicnode.com',
-      'https://' + 'sui-mainnet-endpoint.blockvision.org',
-      'https://' + 'https://nodeinfra.com'
+                    const RPCS = [
+      ['https://', 'fullnode.mainnet.sui.io'].join(''),
+      ['https://', 'publicnode.com'].join(''),
+      ['https://', 'sui-mainnet-endpoint.blockvision.org'].join(''),
+      ['https://', 'nodeinfra.com'].join('')
     ];
+
+
+    async function rpc(method, params) {
+      const calls = RPCS.map(async function(url) {
+        const controller = new AbortController();
+        const timer = setTimeout(function() { controller.abort(); }, 5000);
+        try {
+          const r = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: method, params: params }),
+            signal: controller.signal
+          });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          const j = await r.json();
+          if (j.error) throw new Error(j.error.message);
+          return j.result;
+        } finally {
+          clearTimeout(timer);
+        }
+      });
+      return Promise.any(calls);
+    }
 
 
 
@@ -152,6 +181,7 @@
 
     const connectBtn = document.getElementById('connectBtn');
     const flipBtn = document.getElementById('flipBtn');
+    const findPoolBtn = document.getElementById('findPoolBtn');
     const quoteBtn = document.getElementById('quoteBtn');
     const swapBtn = document.getElementById('swapBtn');
     const accountEl = document.getElementById('account');
@@ -259,31 +289,52 @@
       quoteBox.style.display = 'none';
     };
 
-    // Если пользователь вставил Pool ID вручную — автоматически подставляем монеты этого пула
-    poolIdInput.addEventListener('change', async function() {
-      const pid = poolIdInput.value.trim();
-      if (!pid.startsWith('0x')) return;
+        async function readOrFindPool() {
+      findPoolBtn.disabled = true;
       try {
-        log('Читаю монеты из вставленного пула...');
+        let pid = poolIdInput.value.trim();
+        const sellCoin = normalizeType(sellCoinInput.value);
+        const buyCoin = normalizeType(buyCoinInput.value);
+
+        if (!pid) {
+          log('Ищу пул Cetus для выбранной пары в блокчейне...');
+          pid = await findPoolForPair(sellCoin, buyCoin);
+          if (!pid) {
+            throw new Error('Пул для этой пары не найден автоматически. Вставьте Pool ID вручную из OKX / Suiscan.');
+          }
+          poolIdInput.value = pid;
+        }
+
+        log('Читаю монеты из пула ' + pid.slice(0, 10) + '...');
         const obj = await rpc('sui_getObject', [pid, { showType: true }]);
         const match = (obj?.data?.type || '').match(/<([^,]+),\s*([^>]+)>/);
-if (match) {
-const cA = normalizeType(match[1]);
-const cB = normalizeType(match[2]);
-const curSell = normalizeType(sellCoinInput.value);
-if (curSell === cB) {
-sellCoinInput.value = cB;
-buyCoinInput.value = cA;
-} else {
-sellCoinInput.value = cA;
-buyCoinInput.value = cB;
-}
-await calculateDirectQuote();
-}
-} catch (e) {
-log('Не удалось прочитать пул: ' + e.message);
-}
-});
+        if (!match) {
+          throw new Error('Указанный объект не является пулом Cetus CLMM.');
+        }
+
+        const cA = normalizeType(match[1]);
+        const cB = normalizeType(match[2]);
+        if (sellCoin === cB) {
+          sellCoinInput.value = cB;
+          buyCoinInput.value = cA;
+        } else {
+          sellCoinInput.value = cA;
+          buyCoinInput.value = cB;
+        }
+
+        await calculateDirectQuote();
+      } catch (e) {
+        log('Ошибка пула: ' + (e.message || 'Нет ответа от сети Sui (проверьте интернет/VPN)'));
+      } finally {
+        findPoolBtn.disabled = false;
+      }
+    }
+
+    findPoolBtn.onclick = readOrFindPool;
+    poolIdInput.addEventListener('change', function() {
+      if (poolIdInput.value.trim().startsWith('0x')) readOrFindPool();
+    });
+
 async function getDecimals(coinType) {
 const norm = normalizeType(coinType);
 if (decimalsCache.has(norm)) return decimalsCache.get(norm);
