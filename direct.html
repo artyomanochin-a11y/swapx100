@@ -564,29 +564,66 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
           throw new Error('Недостаточно баланса ' + resolvedSwap.payCoinType.split('::').pop() + ' (или SUI на газ).');
         }
 
-        log('2/3 Собираю транзакцию (найдено монет: ' + selectedIds.length + ')...');
+                log('2/3 Собираю транзакцию локально (найдено монет: ' + selectedIds.length + ')...');
+        const suiMod = await Promise.any([
+          import(['https://', 'esm.sh/@mysten/sui@1.14.0/transactions'].join('')),
+          import(['https://', 'unpkg.com'].join(''))
+        ]);
+        const Transaction = suiMod.Transaction;
+        const tx = new Transaction();
+        tx.setSender(userAddress);
+        tx.setGasBudget(30000000);
+
         const fnName = resolvedSwap.dir === 'a2b' ? 'swap_a2b' : 'swap_b2a';
         const sqrtLimit = resolvedSwap.dir === 'a2b' ? MIN_SQRT_PRICE : MAX_SQRT_PRICE;
 
-        const txData = await rpc('unsafe_moveCall', [
-          userAddress,
-          CETUS_INTEGRATE,
-          'pool_script_v2',
-          fnName,
-          [resolvedSwap.coinA, resolvedSwap.coinB],
-          [
-            CETUS_CONFIG,
-            resolvedSwap.poolId,
-            selectedIds,
-            rawAmount,
-            '0',
-            sqrtLimit,
-            true,
-            SUI_CLOCK
-          ],
-          null,
-          '30000000'
-        ]);
+        tx.moveCall({
+          target: CETUS_INTEGRATE + '::pool_script_v2::' + fnName,
+          typeArguments: [resolvedSwap.coinA, resolvedSwap.coinB],
+          arguments: [
+            tx.object(CETUS_CONFIG),
+            tx.object(resolvedSwap.poolId),
+            tx.makeMoveVec({ elements: selectedIds.map(function(id) { return tx.object(id); }) }),
+            tx.pure.u64(rawAmount),
+            tx.pure.u64('0'),
+            tx.pure.u128(sqrtLimit),
+            tx.pure.bool(true),
+            tx.object(SUI_CLOCK)
+          ]
+        });
+
+        log('3/3 Открываю окно подписи OKX Wallet...');
+        let res;
+        if (stdWallet && stdWallet.features['sui:signAndExecuteTransaction']) {
+          res = await stdWallet.features['sui:signAndExecuteTransaction'].signAndExecuteTransaction({
+            transaction: tx,
+            account: stdAccount,
+            chain: 'sui:mainnet'
+          });
+        } else if (stdWallet && stdWallet.features['sui:signAndExecuteTransactionBlock']) {
+          res = await stdWallet.features['sui:signAndExecuteTransactionBlock'].signAndExecuteTransactionBlock({
+            transactionBlock: tx,
+            account: stdAccount,
+            chain: 'sui:mainnet'
+          });
+        } else if (window.okxwallet && window.okxwallet.sui) {
+          res = await window.okxwallet.sui.signAndExecuteTransactionBlock({
+            transactionBlock: tx
+          });
+        } else {
+          throw new Error('OKX Wallet не вернул метод подписи.');
+        }
+
+        log('4/4 Своп выполнен напрямую через контракт!\nDigest: ' + (res.digest || JSON.stringify(res)));
+        await loadUserBalances();
+        await calculateDirectQuote();
+      } catch (e) {
+        log('Ошибка контракта:\n' + (e.message || JSON.stringify(e)));
+      } finally {
+        swapBtn.disabled = false;
+      }
+    };
+
 
         log('3/3 Открываю окно подписи OKX Wallet...');
 
