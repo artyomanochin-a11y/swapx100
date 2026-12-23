@@ -124,16 +124,12 @@
     const decimalsInput = document.getElementById('decimals');
     const logEl = document.getElementById('log');
 
-        const SUI_RPCS = [
-      ['https://', 'https://nodeinfra.com'].join(''),
-      ['https://', 'mainnet.suiet.app'].join(''),
-      ['https://', 'https://publicnode.com'].join('')
+         const SUI_RPCS = [
+      ['https://', 'fullnode.mainnet.sui.io'].join(''),
+      ['https://', 'https://publicnode.com'].join(''),
+      ['https://', 'https://nodeinfra.com'].join('')
     ];
-
-
-
-
-
+    
     const registeredWallets = [];
     let standardWallet = null;
     let standardAccount = null;
@@ -167,25 +163,21 @@
       detail: { register: registerWallet }
     }));
 
-        async function suiRpc(method, params) {
-      let lastErr;
-      for (const rpcUrl of SUI_RPCS) {
-        try {
-          const resp = await fetch(rpcUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
-          });
-          if (!resp.ok) throw new Error('HTTP ' + resp.status);
-          const json = await resp.json();
-          if (json.error) throw new Error(json.error.message);
-          return json.result;
-        } catch (e) {
-          lastErr = e;
-        }
-      }
-      throw lastErr || new Error('Все RPC-узлы Sui недоступны');
+           async function suiRpc(method, params) {
+      const requests = SUI_RPCS.map(async (rpcUrl) => {
+        const resp = await fetch(rpcUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const json = await resp.json();
+        if (json.error) throw new Error(json.error.message);
+        return json.result;
+      });
+      return Promise.any(requests);
     }
+
     async function getCoinDecimals(coinType) {
       if (coinDecimalsMap.has(coinType)) {
         return coinDecimalsMap.get(coinType);
@@ -466,7 +458,7 @@ throw new Error('Укажите разные корректные Coin Type.');
         const [suiTxMod, suiClientMod, cetusMod, bnMod] = await Promise.all([
           import(cdnBase + '@mysten/sui@1.14.0/transactions/+esm'),
           import(cdnBase + '@mysten/sui@1.14.0/client/+esm'),
-          import(cdnBase + '@cetusprotocol/aggregator-sdk@latest/+esm'),
+          import(cdnBase + '@cetusprotocol/aggregator-sdk@0.3.1/+esm'),
           import(cdnBase + 'bn.js@5.2.1/+esm')
         ]);
 
