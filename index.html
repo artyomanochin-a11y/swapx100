@@ -99,6 +99,15 @@
     <input id="slippage" type="number" step="0.1" min="0.1" max="50" value="1" />
 
     <button id="swapBtn" type="button" disabled>Найти курс и обменять</button>
+    <div id="quoteBox" style="display:none; margin-top:14px; padding:12px; border-radius:10px; background:#0d1015; border:1px solid #2f81f7; font-size:13px;">
+      <div style="color:#8b949e; margin-bottom:4px;">Расчёт по маршруту Cetus:</div>
+      <div id="quoteOut" style="font-size:16px; font-weight:700; color:#3fb950;">—</div>
+      <div id="quoteRate" style="color:#c9d1d9; margin-top:4px;">—</div>
+      <div id="quoteMin" style="color:#8b949e; font-size:12px; margin-top:2px;">—</div>
+    </div>
+
+    <button id="quoteBtn" type="button" style="background:#21262d; border:1px solid #30363d;">Узнать курс</button>
+    <button id="swapBtn" type="button" disabled>Обменять</button>
 
     <div id="log" class="log">Загрузка скриптов...</div>
   </div>
@@ -333,6 +342,87 @@ log('Ошибка подключения:\n' + (err?.message || JSON.stringify(e
 refreshBtn.addEventListener('click', () => {
 if (userAddress) loadWalletCoins(userAddress);
 });
+        const quoteBtn = document.getElementById('quoteBtn');
+    const quoteBox = document.getElementById('quoteBox');
+    const quoteOut = document.getElementById('quoteOut');
+    const quoteRate = document.getElementById('quoteRate');
+    const quoteMin = document.getElementById('quoteMin');
+
+    async function fetchQuote() {
+      const from = fromCoinInput.value.trim();
+      const target = toCoinInput.value.trim();
+      const amountFloat = parseFloat(document.getElementById('amount').value.replace(',', '.'));
+      const fromDec = parseInt(decimalsInput.value, 10) || 9;
+      const slippage = (parseFloat(document.getElementById('slippage').value.replace(',', '.')) || 1) / 100;
+
+      if (!from || !target || from === target) {
+        throw new Error('Укажите разные корректные Coin Type.');
+      }
+      if (!amountFloat || amountFloat <= 0) {
+        throw new Error('Введите корректную сумму больше 0.');
+      }
+
+      // Получаем decimals целевого токена для точного расчёта
+      let targetDec = coinDecimalsMap.get(target);
+      if (targetDec === undefined) {
+        try {
+          const meta = await suiRpc('suix_getCoinMetadata', [target]);
+          targetDec = meta && typeof meta.decimals === 'number' ? meta.decimals : 9;
+          coinDecimalsMap.set(target, targetDec);
+        } catch (_) {
+          targetDec = 9;
+        }
+      }
+
+      const rawAmount = BigInt(Math.round(amountFloat * (10 ** fromDec))).toString();
+      const apiBase = ['https://', 'api-sui.cetus.zone/router_v3/find_routes'].join('');
+      const routeUrl = new URL(apiBase);
+      routeUrl.searchParams.set('from', from);
+      routeUrl.searchParams.set('target', target);
+      routeUrl.searchParams.set('amount', rawAmount);
+      routeUrl.searchParams.set('by_amount_in', 'true');
+      routeUrl.searchParams.set('v', '1001100');
+
+      const routeResp = await fetch(routeUrl.toString());
+      if (!routeResp.ok) {
+        throw new Error('API Cetus вернул статус ' + routeResp.status);
+      }
+      const routeJson = await routeResp.json();
+      if (routeJson.code !== 200 || !routeJson.data) {
+        throw new Error(routeJson.msg || 'Маршрут не найден или недостаточно ликвидности.');
+      }
+
+      const data = routeJson.data;
+      const rawOut = Number(data.amount_out || data.amountOut || 0);
+      const outFloat = rawOut / (10 ** targetDec);
+      const minOutFloat = outFloat * (1 - slippage);
+      const rate = outFloat / amountFloat;
+
+      const fromSym = from.split('::').pop();
+      const toSym = target.split('::').pop();
+
+      quoteBox.style.display = 'block';
+      quoteOut.textContent = `Вы получите: ≈ ${outFloat.toLocaleString('ru-RU', { maximumFractionDigits: 6 })} ${toSym}`;
+      quoteRate.textContent = `Курс: 1 ${fromSym} = ${rate.toLocaleString('ru-RU', { maximumFractionDigits: 6 })} ${toSym}`;
+      quoteMin.textContent = `Минимум с учётом проскальзывания: ${minOutFloat.toLocaleString('ru-RU', { maximumFractionDigits: 6 })} ${toSym}`;
+
+      return { data, apiBase, slippage };
+    }
+
+    quoteBtn.addEventListener('click', async () => {
+      quoteBtn.disabled = true;
+      log('Запрашиваю актуальный курс на Cetus...');
+      try {
+        await fetchQuote();
+        log('Курс обновлён. Можно нажимать «Обменять».');
+      } catch (err) {
+        quoteBox.style.display = 'none';
+        log('Ошибка расчёта курса:\n' + (err?.message || err));
+      } finally {
+        quoteBtn.disabled = false;
+      }
+    });
+
 swapBtn.addEventListener('click', async () => {
 if (!userAddress) return;
 swapBtn.disabled = true;
