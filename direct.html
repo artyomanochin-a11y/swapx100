@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Direct Cetus Contract Swap (No VPN / No CDN)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #0d1015;
+      color: #f3f4f6;
+      font-family: system-ui, -apple-system, sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 460px;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+    }
+    h1 { margin: 0 0 14px; font-size: 19px; }
+    label { display: block; margin-top: 12px; font-size: 13px; color: #8b949e; }
+    input, button {
+      width: 100%;
+      margin-top: 6px;
+      padding: 11px 12px;
+      border-radius: 10px;
+      border: 1px solid #30363d;
+      background: #0d1015;
+      color: #fff;
+      font-size: 14px;
+    }
+    input:focus { outline: none; border-color: #2f81f7; }
+    button {
+      border: none;
+      background: #238636;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 14px;
+    }
+    button.connect { background: #2f81f7; margin-top: 0; }
+    button.secondary { background: #21262d; border: 1px solid #30363d; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .addr { margin-top: 10px; font-size: 13px; color: #3fb950; word-break: break-all; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .chip {
+      width: auto;
+      margin: 0;
+      padding: 6px 10px;
+      font-size: 12px;
+      background: #21262d;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      color: #e6edf3;
+    }
+    .info-box {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 10px;
+      background: #0d1015;
+      border: 1px solid #2f81f7;
+      font-size: 13px;
+      display: none;
+    }
+    .log {
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 10px;
+      background: #0d1015;
+      border: 1px solid #21262d;
+      font-size: 13px;
+      color: #c9d1d9;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 200px;
+      overflow-y: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Прямой контракт Cetus (Без VPN / CDN)</h1>
+
+    <button id="connectBtn" class="connect" type="button">Подключить OKX Wallet (Sui)</button>
+    <div id="account" class="addr"></div>
+
+    <label>Быстрый выбор токена или вставьте контракт (Coin Type)</label>
+    <div class="chips" id="presetChips"></div>
+    <input id="targetCoinInput" value="0x90f9eb95f62d31fbe2179313547e360db86d88d2399103a94286291b63f469ba::xo::XO" placeholder="0x...::module::TOKEN" />
+
+    <label>ID пула Cetus (заполнится автоматически или вставьте свой)</label>
+    <input id="poolIdInput" placeholder="Нажмите «Найти пул» или вставьте 0x..." />
+    <button id="findPoolBtn" class="secondary" type="button">Найти пул Cetus и курс в блокчейне</button>
+
+    <div id="poolInfoBox" class="info-box">
+      <div id="poolPairText" style="font-weight:700; color:#3fb950;"></div>
+      <div id="poolRateText" style="color:#c9d1d9; margin-top:4px;"></div>
+    </div>
+
+    <label>Сумма обмена</label>
+    <input id="amountInput" type="number" step="any" min="0.000001" value="0.1" />
+
+    <div style="display:flex; gap:8px;">
+      <button id="buyBtn" type="button" disabled>Купить токен (за SUI)</button>
+      <button id="sellBtn" type="button" class="secondary" disabled>Продать токен (в SUI)</button>
+    </div>
+
+    <div id="log" class="log">1. Нажмите «Подключить OKX Wallet (Sui)» или «Найти пул Cetus».</div>
+  </div>
+
+  <script>
+    const RPCS = [
+      ['https://', 'fullnode.mainnet.sui.io'].join(''),
+      ['https://', 'https://publicnode.com'].join(''),
+      ['https://', 'sui-mainnet-endpoint.blockvision.org'].join(''),
+      ['https://', 'https://nodeinfra.com'].join('')
+    ];
+
+    const CETUS_INTEGRATE = '0x996c4d9480708fb8b92aa7acf819fb0497b5ec8e65ba06601cae2fb6db3312c3';
+    const CETUS_CONFIG = '0xdaa46292632c3c4d8f31f23ea0f9b36a28ff3677e9684980e4438403a67a3d8f';
+    const CETUS_CLMM_PKG = '0x1eabed72c53feb3805120a081dc15963c204dc8d091542592abaf7a35689b2fb';
+    const SUI_CLOCK = '0x0000000000000000000000000000000000000000000000000000000000000006';
+    const SUI_TYPE = '0x2::sui::SUI';
+    const SUI_TYPE_LONG = '0x0000000000000000000000000000000000000000000000000000000000000002::sui::SUI';
+
+    const MIN_SQRT_PRICE = '4295048016';
+    const MAX_SQRT_PRICE = '79226673515401279992447579055';
+
+    const connectBtn = document.getElementById('connectBtn');
+    const findPoolBtn = document.getElementById('findPoolBtn');
+    const buyBtn = document.getElementById('buyBtn');
+    const sellBtn = document.getElementById('sellBtn');
+    const accountEl = document.getElementById('account');
+    const targetCoinInput = document.getElementById('targetCoinInput');
+    const poolIdInput = document.getElementById('poolIdInput');
+    const poolInfoBox = document.getElementById('poolInfoBox');
+    const poolPairText = document.getElementById('poolPairText');
+    const poolRateText = document.getElementById('poolRateText');
+    const amountInput = document.getElementById('amountInput');
+    const logEl = document.getElementById('log');
+
+    const registeredWallets = [];
+    let stdWallet = null;
+    let stdAccount = null;
+    let userAddress = null;
+    let activePool = null;
+
+    function log(t) { logEl.textContent = t; }
+
+    function reg(w) { if (w && !registeredWallets.includes(w)) registeredWallets.push(w); }
+    window.addEventListener('wallet-standard:register-wallet', function(e) {
+      if (typeof e.detail === 'function') e.detail({ register: reg });
+    });
+    window.dispatchEvent(new CustomEvent('wallet-standard:app-ready', { detail: { register: reg } }));
+
+    async function rpc(method, params) {
+      const calls = RPCS.map(async function(url) {
+        const r = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: method, params: params })
+        });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const j = await r.json();
+        if (j.error) throw new Error(j.error.message);
+        return j.result;
+      });
+      return Promise.any(calls);
+    }
+
+    function normalizeType(t) {
+      return t.trim().replace(/^0x0+2::sui::SUI$/, SUI_TYPE);
+    }
+
+    function shortType(t) {
+      const clean = normalizeType(t);
+      if (clean === SUI_TYPE) return SUI_TYPE_LONG;
+      const parts = clean.split('::');
+      if (parts[0].startsWith('0x') && parts[0].length < 66) {
+        parts[0] = '0x' + parts[0].slice(2).padStart(64, '0');
+      }
+      return parts.join('::');
+    }
+
+    const presets = [
+      { sym: 'XO', type: '0x90f9eb95f62d31fbe2179313547e360db86d88d2399103a94286291b63f469ba::xo::XO', pool: '' },
+      { sym: 'CETUS', type: '0x06864a6f921804860930db6ddbe2e16acdf8504495ea7481637a1c8b9a8fe54b::cetus::CETUS', pool: '0x2e041f3fd93646dcc877f783c1f2b7fa62d30271bdef1f21ef002cebf857bded' },
+      { sym: 'USDC', type: '0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC', pool: '0xcf994611fd4c48e277ce3ffd4d4364c914af2c3cbb05f7bf6facd371de688630' }
+    ];
+
+    const presetChips = document.getElementById('presetChips');
+    presets.forEach(function(p) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip';
+      b.textContent = p.sym;
+      b.onclick = function() {
+        targetCoinInput.value = p.type;
+        poolIdInput.value = p.pool;
+        inspectPoolAndRate();
+      };
+      presetChips.appendChild(b);
+    });
+
+    async function getDecimals(coinType) {
+      const norm = normalizeType(coinType);
+      if (norm === SUI_TYPE) return 9;
+      try {
+        const meta = await rpc('suix_getCoinMetadata', [norm]);
+        if (meta && typeof meta.decimals === 'number') return meta.decimals;
+      } catch (_) {}
+      return 9;
+    }
+
+    async function discoverPoolForCoin(targetCoin) {
+      const fullTarget = shortType(targetCoin);
+      const sym = fullTarget.split('::').pop();
+      log('Ищу пул Cetus для ' + sym + ' / SUI напрямую в блокчейне Sui...');
+
+      const targetPkg = fullTarget.split('::')[0];
+      const txRes = await rpc('suix_queryTransactionBlocks', [
+        { filter: { InputObject: targetPkg }, options: { showObjectChanges: true } },
+        null,
+        30,
+        true
+      ]).catch(function() { return { data: [] }; });
+
+      const candidates = [];
+      for (const tx of (txRes.data || [])) {
+        for (const ch of (tx.objectChanges || [])) {
+          if (ch.objectType && ch.objectType.includes('::pool::Pool<') && ch.objectType.includes('::sui::SUI')) {
+            candidates.push(ch.objectId);
+          }
+        }
+      }
+
+      const eventsRes = await rpc('suix_queryEvents', [
+        { MoveEventType: CETUS_CLMM_PKG + '::factory::CreatePoolEvent' },
+        null,
+        50,
+        true
+      ]).catch(function() { return { data: [] }; });
+
+      for (const ev of (eventsRes.data || [])) {
+        const p = ev.parsedJson;
+        if (p && p.pool_id && (p.coin_type_a?.includes(targetPkg.slice(2)) || p.coin_type_b?.includes(targetPkg.slice(2)))) {
+          candidates.push(p.pool_id);
+        }
+      }
+
+      let bestPoolId = null;
+      let maxSui = -1n;
+      for (const pid of [...new Set(candidates)]) {
+        try {
+          const obj = await rpc('sui_getObject', [pid, { showContent: true }]);
+          const fields = obj?.data?.content?.fields;
+          if (!fields) continue;
+          const suiBal = BigInt(fields.coin_a || 0) + BigInt(fields.coin_b || 0);
+          if (suiBal > maxSui) {
+            maxSui = suiBal;
+            bestPoolId = pid;
+          }
+        } catch (_) {}
+}
+if (!bestPoolId) {
+throw new Error('Пул для ' + sym + ' не найден автоматически. Вставьте Pool ID вручную из Suiscan.');
+}
+return bestPoolId;
+}
+async function inspectPoolAndRate() {
+findPoolBtn.disabled = true;
+try {
+const targetCoin = normalizeType(targetCoinInput.value);
+let poolId = poolIdInput.value.trim();
+if (!poolId) {
+poolId = await discoverPoolForCoin(targetCoin);
+poolIdInput.value = poolId;
+}
+log('Читаю состояние пула и курс из блокчейна Sui...');
+const poolObj = await rpc('sui_getObject', [poolId, { showType: true, showContent: true }]);
+const fullType = poolObj?.data?.type || '';
+const match = fullType.match(/<([^,]+),\s*([^>]+)>/);
+if (!match) throw new Error('Указанный объект не является пулом Cetus CLMM.');
+const coinA = normalizeType(match[1]);
+const coinB = normalizeType(match[2]);
+const decs = await Promise.all([getDecimals(coinA), getDecimals(coinB)]);
+const decA = decs[0];
+const decB = decs[1];
+const fields = poolObj.data.content.fields;
+const sqrtPrice = BigInt(fields.current_sqrt_price);
+const priceRatio = (Number(sqrtPrice) / (2 ** 64)) ** 2 * (10 ** (decA - decB));
+const symA = coinA.split('::').pop();
+const symB = coinB.split('::').pop();
+const targetIsA = coinB === SUI_TYPE;
+activePool = { poolId: poolId, coinA: coinA, coinB: coinB, decA: decA, decB: decB, targetIsA: targetIsA, symA: symA, symB: symB };
+const targetSym = targetIsA ? symA : symB;
+const tokensPerSui = targetIsA ? (1 / priceRatio) : priceRatio;
+poolInfoBox.style.display = 'block';
+poolPairText.textContent = 'Пул Cetus: ' + symA + ' / ' + symB;
+poolRateText.textContent = 'Текущий курс в пуле: 1 SUI ≈ ' + tokensPerSui.toLocaleString('ru-RU', { maximumFractionDigits: 4 }) + ' ' + targetSym;
+buyBtn.textContent = 'Купить ' + targetSym + ' за SUI';
+sellBtn.textContent = 'Продать ' + targetSym + ' за SUI';
+if (userAddress) {
+buyBtn.disabled = false;
+sellBtn.disabled = false;
+}
+log('Пул загружен. Можно совершать обмен напрямую с контрактом.');
+} catch (e) {
+poolInfoBox.style.display = 'none';
+log('Ошибка поиска пула:\n' + (e.message || e));
+} finally {
+findPoolBtn.disabled = false;
+}
+}
+findPoolBtn.onclick = inspectPoolAndRate;
+connectBtn.onclick = async function() {
+log('Подключаю OKX Wallet (Sui)...');
+try {
+for (let i = 0; i < 10; i++) {
+if (registeredWallets.some(function(w) { return w.chains?.some(function(c) { return c.startsWith('sui:'); }); }) || window.okxwallet?.sui) break;
+await new Promise(function(r) { setTimeout(r, 150); });
+}
+const okx = registeredWallets.find(function(w) { return w.chains?.some(function(c) { return c.startsWith('sui:'); }); }) || registeredWallets[0];
+if (okx?.features['standard:connect']) {
+const res = await okx.features['standard:connect'].connect();
+stdWallet = okx;
+stdAccount = res.accounts.find(function(a) { return a.address.startsWith('0x') && a.address.length >= 60; }) || res.accounts[0];
+userAddress = stdAccount.address;
+} else if (window.okxwallet?.sui) {
+const res = await window.okxwallet.sui.connect();
+userAddress = res.address;
+} else {
+throw new Error('Sui-провайдер OKX Wallet не найден.');
+}
+accountEl.textContent = 'Адрес Sui: ' + userAddress;
+if (activePool) {
+buyBtn.disabled = false;
+sellBtn.disabled = false;
+}
+log('Кошелек подключен! Нажмите «Найти пул Cetus и курс в блокчейне».');
+} catch (e) {
+log('Ошибка подключения: ' + (e.message || e));
+}
+};
+async function executeDirectSwap(isBuyTarget) {
+if (!userAddress || !activePool) return;
+buyBtn.disabled = true;
+sellBtn.disabled = true;
+try {
+const amtFloat = parseFloat(amountInput.value.replace(',', '.'));
+if (!amtFloat || amtFloat <= 0) throw new Error('Введите сумму больше 0.');
+let dir;
+if (isBuyTarget) {
+dir = activePool.targetIsA ? 'b2a' : 'a2b';
+} else {
+dir = activePool.targetIsA ? 'a2b' : 'b2a';
+}
+const payCoinType = dir === 'a2b' ? activePool.coinA : activePool.coinB;
+const payDecimals = dir === 'a2b' ? activePool.decA : activePool.decB;
+const rawAmount = BigInt(Math.round(amtFloat * (10 ** payDecimals))).toString();
+log('1/2 Ищу объекты монет ' + payCoinType.split('::').pop() + ' в кошельке...');
+const coins = await rpc('suix_getCoins', [userAddress, payCoinType, null, 50]);
+if (!coins.data || !coins.data.length) {
+throw new Error('В кошельке нет монет ' + payCoinType.split('::').pop());
+}
+const gasReserve = payCoinType === SUI_TYPE ? 30000000n : 0n;
+let collected = 0n;
+const selectedIds = [];
+for (const c of coins.data) {
+selectedIds.push(c.coinObjectId);
+collected += BigInt(c.balance);
+if (collected >= BigInt(rawAmount) + gasReserve) break;
+}
+if (collected < BigInt(rawAmount) + gasReserve) {
+throw new Error('Недостаточно баланса (или не хватает SUI на газ).');
+}
+log('2/2 Формирую транзакцию напрямую через контракт Cetus...');
+const fnName = dir === 'a2b' ? 'swap_a2b' : 'swap_b2a';
+const sqrtLimit = dir === 'a2b' ? MIN_SQRT_PRICE : MAX_SQRT_PRICE;
+const txData = await rpc('unsafe_moveCall', [
+userAddress,
+CETUS_INTEGRATE,
+'pool_script_v2',
+fnName,
+[activePool.coinA, activePool.coinB],
+[
+CETUS_CONFIG,
+activePool.poolId,
+selectedIds,
+rawAmount,
+'0',
+sqrtLimit,
+true,
+SUI_CLOCK
+],
+null,
+'30000000'
+]);
+log('Подтвердите транзакцию в OKX Wallet...');
+let res;
+if (stdWallet?.features['sui:signAndExecuteTransactionBlock']) {
+res = await stdWallet.features['sui:signAndExecuteTransactionBlock'].signAndExecuteTransactionBlock({
+transactionBlock: { serialize: function() { return txData.txBytes; } },
+account: stdAccount,
+chain: 'sui:mainnet'
+});
+} else if (window.okxwallet?.sui) {
+res = await window.okxwallet.sui.signAndExecuteTransactionBlock({
+transactionBlock: txData.txBytes
+});
+} else {
+throw new Error('OKX Wallet не вернул метод подписи.');
+}
+log('Своп выполнен напрямую через контракт!\nDigest: ' + res.digest);
+} catch (e) {
+log('Ошибка контракта:\n' + (e.message || JSON.stringify(e)));
+} finally {
+buyBtn.disabled = false;
+sellBtn.disabled = false;
+}
+}
+buyBtn.onclick = function() { executeDirectSwap(true); };
+sellBtn.onclick = function() { executeDirectSwap(false); };
