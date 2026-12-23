@@ -1,9 +1,9 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sui Swap — Cetus SDK + OKX Wallet</title>
+  <title>Sui Swap — Cetus + OKX dApp</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -14,7 +14,7 @@
       background: #0d1015;
       color: #f3f4f6;
       font-family: system-ui, -apple-system, sans-serif;
-      padding: 20px;
+      padding: 16px;
     }
     .card {
       width: 100%;
@@ -22,7 +22,7 @@
       background: #161b22;
       border: 1px solid #30363d;
       border-radius: 16px;
-      padding: 22px;
+      padding: 20px;
       box-shadow: 0 10px 30px rgba(0,0,0,0.4);
     }
     h1 { margin: 0 0 16px; font-size: 20px; }
@@ -30,7 +30,7 @@
     input, select, button {
       width: 100%;
       margin-top: 6px;
-      padding: 11px 12px;
+      padding: 12px;
       border-radius: 10px;
       border: 1px solid #30363d;
       background: #0d1015;
@@ -40,18 +40,16 @@
     input:focus, select:focus { outline: none; border-color: #2f81f7; }
     .row { display: flex; gap: 8px; }
     .row > div { flex: 1; }
-    .row > div.small { flex: 0 0 95px; }
+    .row > div.small { flex: 0 0 90px; }
     button {
       border: none;
       background: #238636;
       font-weight: 600;
       cursor: pointer;
       margin-top: 16px;
-      transition: opacity 0.15s;
     }
     button.connect { background: #2f81f7; margin-top: 0; }
     button.refresh { background: #21262d; border: 1px solid #30363d; margin-top: 8px; font-size: 12px; padding: 8px; }
-    button:hover:not(:disabled) { opacity: 0.9; }
     button:disabled { opacity: 0.45; cursor: not-allowed; }
     .addr { margin-top: 10px; font-size: 13px; color: #3fb950; word-break: break-all; }
     .log {
@@ -64,24 +62,26 @@
       color: #c9d1d9;
       white-space: pre-wrap;
       word-break: break-word;
-      max-height: 190px;
+      max-height: 200px;
       overflow-y: auto;
     }
   </style>
 </head>
 <body>
   <div class="card">
-    <h1>Sui Swap (Cetus + OKX)</h1>
+    <h1>Sui Swap (Cetus + OKX dApp)</h1>
 
-    <button id="connectBtn" class="connect">Подключить OKX Wallet</button>
+    <button id="connectBtn" class="connect" type="button">Подключить OKX Wallet</button>
     <div id="account" class="addr"></div>
-    <button id="refreshBtn" class="refresh" style="display:none;">Обновить балансы кошелька</button>
+    <button id="refreshBtn" class="refresh" type="button" style="display:none;">Обновить балансы кошелька</button>
 
-    <label>Отдаете (выберите из кошелька или вставьте контракт)</label>
+    <label>Отдаете (из кошелька или свой контракт)</label>
     <select id="fromSelect">
-      <option value="0x2::sui::SUI">SUI (подключите кошелек для баланса)</option>
+      <option value="0x2::sui::SUI">SUI (основной токен)</option>
+      <option value="0x06864a6f921804860930db6ddbe2e16acdf8504495ea7481637a1c8b9a8fe54b::cetus::CETUS">CETUS</option>
+      <option value="0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC">USDC</option>
     </select>
-    <input id="fromCoin" value="0x2::sui::SUI" placeholder="Вставьте Coin Type (0x...::module::TOKEN)" />
+    <input id="fromCoin" value="0x2::sui::SUI" placeholder="Coin Type (0x...::module::TOKEN)" />
 
     <div class="row">
       <div>
@@ -94,22 +94,60 @@
       </div>
     </div>
 
-    <label>Получаете (выберите из списка или вставьте контракт)</label>
+    <label>Получаете (из списка или свой контракт)</label>
     <select id="toSelect">
-      <option value="0x06864a6f921804860930db6ddbe2e16acdf8504495ea7481637a1c8b9a8fe54b::cetus::CETUS">CETUS (по умолчанию)</option>
+      <option value="0x06864a6f921804860930db6ddbe2e16acdf8504495ea7481637a1c8b9a8fe54b::cetus::CETUS">CETUS</option>
       <option value="0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC">USDC</option>
       <option value="0x2::sui::SUI">SUI</option>
     </select>
-    <input id="toCoin" value="0x06864a6f921804860930db6ddbe2e16acdf8504495ea7481637a1c8b9a8fe54b::cetus::CETUS" placeholder="Вставьте Coin Type (0x...::module::TOKEN)" />
+    <input id="toCoin" value="0x06864a6f921804860930db6ddbe2e16acdf8504495ea7481637a1c8b9a8fe54b::cetus::CETUS" placeholder="Coin Type (0x...::module::TOKEN)" />
 
     <label>Проскальзывание (%)</label>
     <input id="slippage" type="number" step="0.1" min="0.1" max="50" value="1" />
 
-    <button id="swapBtn" disabled>Найти курс и обменять</button>
+    <button id="swapBtn" type="button" disabled>Найти курс и обменять</button>
 
-    <div id="log" class="log">1. Нажмите «Подключить OKX Wallet».</div>
+    <div id="log" class="log">Инициализация интерфейса...</div>
   </div>
 
+  <!-- 1. Базовая UI-логика списков (работает мгновенно, даже без интернета до CDN) -->
+  <script>
+    const fromSelect = document.getElementById('fromSelect');
+    const fromCoinInput = document.getElementById('fromCoin');
+    const toSelect = document.getElementById('toSelect');
+    const toCoinInput = document.getElementById('toCoin');
+    const decimalsInput = document.getElementById('decimals');
+    const logEl = document.getElementById('log');
+
+    window.appLog = (text) => { logEl.textContent = text; };
+
+    window.coinDecimalsMap = new Map([
+      ['0x2::sui::SUI', 9],
+      ['0x06864a6f921804860930db6ddbe2e16acdf8504495ea7481637a1c8b9a8fe54b::cetus::CETUS', 9],
+      ['0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC', 6],
+    ]);
+
+    fromSelect.addEventListener('change', () => {
+      fromCoinInput.value = fromSelect.value;
+      if (window.coinDecimalsMap.has(fromSelect.value)) {
+        decimalsInput.value = window.coinDecimalsMap.get(fromSelect.value);
+      }
+      if (window.fetchCoinDecimals) window.fetchCoinDecimals(fromSelect.value);
+    });
+
+    fromCoinInput.addEventListener('change', () => {
+      const val = fromCoinInput.value.trim();
+      if (val && window.fetchCoinDecimals) window.fetchCoinDecimals(val);
+    });
+
+    toSelect.addEventListener('change', () => {
+      toCoinInput.value = toSelect.value;
+    });
+
+    window.appLog('1. Интерфейс готов. Нажмите «Подключить OKX Wallet».');
+  </script>
+
+  <!-- 2. Модуль Web3 (Sui + OKX Wallet + Cetus Aggregator) -->
   <script type="module">
     import { Transaction } from 'https://esm.sh';
     import { SuiClient, getFullnodeUrl } from 'https://esm.sh';
@@ -121,101 +159,59 @@
     const refreshBtn = document.getElementById('refreshBtn');
     const swapBtn = document.getElementById('swapBtn');
     const accountEl = document.getElementById('account');
-    const logEl = document.getElementById('log');
 
-    const fromSelect = document.getElementById('fromSelect');
-    const fromCoinInput = document.getElementById('fromCoin');
-    const toSelect = document.getElementById('toSelect');
-    const toCoinInput = document.getElementById('toCoin');
-    const decimalsInput = document.getElementById('decimals');
-
-    let wallet = null;
-    let account = null;
-    const coinDecimalsMap = new Map([
-      ['0x2::sui::SUI', 9],
-      ['0x06864a6f921804860930db6ddbe2e16acdf8504495ea7481637a1c8b9a8fe54b::cetus::CETUS', 9],
-      ['0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC', 6],
-    ]);
+    let standardWallet = null;
+    let standardAccount = null;
+    let userAddress = null;
 
     const suiClient = new SuiClient({ url: getFullnodeUrl('mainnet') });
     const aggregator = new AggregatorClient({
       endpoint: 'https://cetus.zone',
     });
 
-    const log = (text) => { logEl.textContent = text; };
-
-    // Синхронизация выпадающих списков и полей ручного ввода
-    fromSelect.addEventListener('change', async () => {
-      if (fromSelect.value) {
-        fromCoinInput.value = fromSelect.value;
-        await updateDecimals(fromSelect.value);
-      }
-    });
-
-    fromCoinInput.addEventListener('change', async () => {
-      const val = fromCoinInput.value.trim();
-      if (val) await updateDecimals(val);
-    });
-
-    toSelect.addEventListener('change', () => {
-      if (toSelect.value) {
-        toCoinInput.value = toSelect.value;
-      }
-    });
-
-    async function updateDecimals(coinType) {
-      if (coinDecimalsMap.has(coinType)) {
-        decimalsInput.value = coinDecimalsMap.get(coinType);
-        return;
-      }
+    window.fetchCoinDecimals = async (coinType) => {
       try {
         const meta = await suiClient.getCoinMetadata({ coinType });
         if (meta && typeof meta.decimals === 'number') {
-          coinDecimalsMap.set(coinType, meta.decimals);
-          decimalsInput.value = meta.decimals;
+          window.coinDecimalsMap.set(coinType, meta.decimals);
+          document.getElementById('decimals').value = meta.decimals;
         }
       } catch (_) {}
-    }
+    };
 
     async function loadWalletCoins(address) {
-      log('Загружаю список монет из кошелька...');
+      window.appLog('Загружаю список монет из кошелька...');
       try {
         const balances = await suiClient.getAllBalances({ owner: address });
         if (!balances.length) {
-          log('В кошельке не найдено монет с балансом.');
+          window.appLog('Кошелек подключен, но монет с балансом не найдено.');
           return;
         }
 
         const items = await Promise.all(
           balances.map(async (b) => {
             let symbol = b.coinType.split('::').pop() || 'TOKEN';
-            let decimals = coinDecimalsMap.get(b.coinType) ?? 9;
+            let decimals = window.coinDecimalsMap.get(b.coinType) ?? 9;
             try {
               const meta = await suiClient.getCoinMetadata({ coinType: b.coinType });
               if (meta) {
                 symbol = meta.symbol || symbol;
                 decimals = meta.decimals ?? decimals;
-                coinDecimalsMap.set(b.coinType, decimals);
+                window.coinDecimalsMap.set(b.coinType, decimals);
               }
             } catch (_) {}
             const humanBalance = Number(b.totalBalance) / (10 ** decimals);
-            return {
-              coinType: b.coinType,
-              symbol,
-              decimals,
-              humanBalance,
-            };
+            return { coinType: b.coinType, symbol, decimals, humanBalance };
           })
         );
 
-        // Сортируем: SUI наверх, далее по убыванию баланса
         items.sort((a, b) => {
           if (a.coinType === '0x2::sui::SUI') return -1;
           if (b.coinType === '0x2::sui::SUI') return 1;
           return b.humanBalance - a.humanBalance;
         });
 
-        // Заполняем "Отдаете"
+        const fromSelect = document.getElementById('fromSelect');
         fromSelect.innerHTML = '';
         items.forEach((item) => {
           const opt = document.createElement('option');
@@ -224,10 +220,10 @@
           fromSelect.appendChild(opt);
         });
 
-        fromCoinInput.value = items[0].coinType;
-        decimalsInput.value = items[0].decimals;
+        document.getElementById('fromCoin').value = items[0].coinType;
+        document.getElementById('decimals').value = items[0].decimals;
 
-        // Добавляем монеты кошелька и в список "Получаете"
+        const toSelect = document.getElementById('toSelect');
         const existingTo = new Set(Array.from(toSelect.options).map(o => o.value));
         items.forEach((item) => {
           if (!existingTo.has(item.coinType)) {
@@ -238,51 +234,67 @@
           }
         });
 
-        log(`Загружено монет: ${items.length}. Можно выбрать из списка или вставить свой контракт.`);
+        window.appLog(`Кошелек подключен! Загружено монет: ${items.length}.`);
       } catch (err) {
-        log('Ошибка загрузки балансов: ' + (err?.message || err));
+        window.appLog('Кошелек подключен, но ошибка загрузки балансов:\n' + (err?.message || err));
       }
     }
 
-    connectBtn.addEventListener('click', async () => {
-      try {
+    // Ожидание инициализации провайдера OKX Wallet в мобильном dApp-браузере
+    async function waitForOkxProvider(timeoutMs = 2500) {
+      const start = Date.now();
+      while (Date.now() - start < timeoutMs) {
         const list = getWallets().get();
-        const okx = list.find(w => /okx/i.test(w.name));
-        if (!okx) {
-          log('OKX Wallet не найден. Убедитесь, что расширение включено и выбрана сеть Sui.');
-          return;
-        }
-        const res = await okx.features['standard:connect'].connect();
-        wallet = okx;
-        account = res.accounts[0];
-        accountEl.textContent = `Адрес: ${account.address}`;
-        swapBtn.disabled = false;
-        refreshBtn.style.display = 'block';
-        await loadWalletCoins(account.address);
-      } catch (err) {
-        log('Ошибка подключения: ' + (err?.message || err));
+        const stdOkx = list.find(w => /okx/i.test(w.name));
+        if (stdOkx && stdOkx.features['standard:connect']) return { type: 'standard', wallet: stdOkx };
+        if (window.okxwallet && window.okxwallet.sui) return { type: 'injected', wallet: window.okxwallet.sui };
+        await new Promise(r => setTimeout(r, 150));
       }
-    });
+      return null;
+    }
 
-    refreshBtn.addEventListener('click', async () => {
-      if (account) await loadWalletCoins(account.address);
-    });
-
-    swapBtn.addEventListener('click', async () => {
-      if (!wallet || !account) return;
-      swapBtn.disabled = true;
-
-      try {
-const from = fromCoinInput.value.trim();
-const target = toCoinInput.value.trim();
+connectBtn.addEventListener('click', async () => {
+window.appLog('Ищу OKX Wallet...');
+try {
+const provider = await waitForOkxProvider();
+if (!provider) {
+window.appLog('OKX Wallet не обнаружен. Убедитесь, что в верхнем меню кошелька выбран профиль с сетью Sui.');
+return;
+}
+if (provider.type === 'standard') {
+const res = await provider.wallet.features['standard:connect'].connect();
+standardWallet = provider.wallet;
+standardAccount = res.accounts[0];
+userAddress = standardAccount.address;
+} else {
+const res = await provider.wallet.connect();
+userAddress = res.address;
+}
+accountEl.textContent = Адрес: ${userAddress};
+swapBtn.disabled = false;
+refreshBtn.style.display = 'block';
+await loadWalletCoins(userAddress);
+} catch (err) {
+window.appLog('Ошибка подключения: ' + (err?.message || JSON.stringify(err)));
+}
+});
+refreshBtn.addEventListener('click', async () => {
+if (userAddress) await loadWalletCoins(userAddress);
+});
+swapBtn.addEventListener('click', async () => {
+if (!userAddress) return;
+swapBtn.disabled = true;
+try {
+const from = document.getElementById('fromCoin').value.trim();
+const target = document.getElementById('toCoin').value.trim();
 const amountFloat = parseFloat(document.getElementById('amount').value.replace(',', '.'));
-const decimals = parseInt(decimalsInput.value, 10) || 9;
+const decimals = parseInt(document.getElementById('decimals').value, 10) || 9;
 const slippage = (parseFloat(document.getElementById('slippage').value.replace(',', '.')) || 1) / 100;
 if (!from || !target || from === target) {
 throw new Error('Укажите разные корректные Coin Type для обмена.');
 }
 const rawAmount = BigInt(Math.round(amountFloat * (10 ** decimals))).toString();
-log('Ищу оптимальный маршрут через пулы Cetus...');
+window.appLog('Ищу маршрут через пулы Cetus...');
 const routers = await aggregator.findRouters({
 from,
 target,
@@ -290,31 +302,34 @@ amount: new BN(rawAmount),
 byAmountIn: true,
 });
 if (!routers || routers.insufficientLiquidity) {
-throw new Error('Маршрут не найден или недостаточно ликвидности в пуле.');
+throw new Error('Маршрут не найден или недостаточно ликвидности.');
 }
-log('Собираю транзакцию (PTB)...');
+window.appLog('Собираю транзакцию...');
 const txb = new Transaction();
-txb.setSender(account.address);
+txb.setSender(userAddress);
 await aggregator.fastRouterSwap({
 routers,
 txb,
 slippage,
 });
-log('Отправляю на подпись в OKX Wallet...');
-const signAndExecute = wallet.features['sui:signAndExecuteTransaction'];
-const result = await signAndExecute.signAndExecuteTransaction({
+window.appLog('Подтвердите транзакцию в OKX Wallet...');
+let result;
+if (standardWallet && standardWallet.features['sui:signAndExecuteTransaction']) {
+result = await standardWallet.features['sui:signAndExecuteTransaction'].signAndExecuteTransaction({
 transaction: txb,
-account,
+account: standardAccount,
 chain: 'sui:mainnet',
 });
-log(Своп выполнен!\nDigest: ${result.digest}\nПосмотреть: https://suiscan.xyz{result.digest});
-await loadWalletCoins(account.address);
+} else if (window.okxwallet && window.okxwallet.sui) {
+result = await window.okxwallet.sui.signAndExecuteTransaction({
+transaction: txb,
+});
+}
+window.appLog(Своп выполнен!\nDigest: ${result.digest}\nhttps://suiscan.xyz{result.digest});
+await loadWalletCoins(userAddress);
 } catch (err) {
-log('Ошибка свопа:\n' + (err?.message || err));
+window.appLog('Ошибка свопа:\n' + (err?.message || JSON.stringify(err)));
 } finally {
 swapBtn.disabled = false;
 }
 });
-
-
-
