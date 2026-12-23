@@ -314,7 +314,8 @@ throw new Error('Укажите разные корректные Coin Type.');
         const rawAmount = BigInt(Math.round(amountFloat * (10 ** decimals))).toString();
 
         log('1/3 Ищу маршрут через API Cetus...');
-        const routeUrl = new URL('https://cetus.zone');
+        const apiBase = ['https://', 'api-sui.cetus.zone/router_v3/find_routes'].join('');
+        const routeUrl = new URL(apiBase);
         routeUrl.searchParams.set('from', from);
         routeUrl.searchParams.set('target', target);
         routeUrl.searchParams.set('amount', rawAmount);
@@ -330,13 +331,14 @@ throw new Error('Укажите разные корректные Coin Type.');
         }
 
         log('2/3 Загружаю сборщик транзакций Sui...');
-        const suiMod = await import('https://jsdelivr.net');
+        const cdnBase = ['https://', 'cdn.jsdelivr.net/npm/'].join('');
+        const suiMod = await import(cdnBase + '@mysten/sui@1.14.0/transactions/+esm');
         const Transaction = suiMod.Transaction;
 
         log('3/3 Подключаю модуль маршрутизации Cetus...');
-        const cetusMod = await import('https://jsdelivr.net');
+        const cetusMod = await import(cdnBase + '@cetusprotocol/aggregator-sdk@0.3.1/+esm');
         const aggregator = new cetusMod.AggregatorClient({
-          endpoint: 'https://cetus.zone',
+          endpoint: apiBase,
         });
 
         const txb = new Transaction();
@@ -349,7 +351,6 @@ throw new Error('Укажите разные корректные Coin Type.');
         });
 
         log('Подтвердите транзакцию в OKX Wallet...');
-
  </script>
 </body>
 </html>
