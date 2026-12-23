@@ -473,31 +473,17 @@ throw new Error('Укажите разные корректные Coin Type.');
           client: rpcClient,
         });
 
-                log('2/2 Ищу маршрут и собираю транзакцию...');
-        const routeUrl = new URL(apiBase);
-        routeUrl.searchParams.set('from', from);
-        routeUrl.searchParams.set('target', target);
-        routeUrl.searchParams.set('amount', rawAmount);
-        routeUrl.searchParams.set('by_amount_in', 'true');
-        routeUrl.searchParams.set('v', '1999999');
-
-        const routeResp = await fetch(routeUrl.toString());
-        const routeJson = await routeResp.json();
-        if (routeJson.code !== 200 || !routeJson.data) {
-          throw new Error(routeJson.msg || 'Маршрут не найден или недостаточно ликвидности.');
-        }
-
-                const rawData = routeJson.data;
-        const routers = {
-          ...rawData,
-          amountIn: new BN(rawData.amount_in || rawAmount),
-          amountOut: new BN(rawData.amount_out || 0),
+                       log('2/2 Ищу маршрут и собираю транзакцию...');
+        const routers = await aggregator.findRouters({
+          from,
+          target,
+          amount: new BN(rawAmount),
           byAmountIn: true,
-          insufficientLiquidity: false,
-          routes: rawData.routes || rawData.paths || [],
-          paths: rawData.paths || rawData.routes || [],
-          packages: rawData.packages instanceof Map ? rawData.packages : new Map(Object.entries(rawData.packages || {})),
-        };
+        });
+
+        if (!routers || routers.insufficientLiquidity) {
+          throw new Error('Маршрут не найден или недостаточно ликвидности.');
+        }
 
         const txb = new Transaction();
         txb.setSender(userAddress);
@@ -509,6 +495,7 @@ throw new Error('Укажите разные корректные Coin Type.');
         });
 
         log('Подтвердите транзакцию в OKX Wallet...');
+
 
         let result;
         if (standardWallet && standardWallet.features['sui:signAndExecuteTransaction']) {
