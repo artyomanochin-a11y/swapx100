@@ -459,20 +459,26 @@ throw new Error('Укажите разные корректные Coin Type.');
 }
                const rawAmount = BigInt(Math.round(amountFloat * (10 ** decimals))).toString();
 
-        log('1/2 Загружаю модули Sui и Cetus...');
+               log('1/2 Загружаю модули Sui и Cetus...');
         const cdnBase = ['https://', 'cdn.jsdelivr.net/npm/'].join('');
         const apiBase = ['https://', 'api-sui.cetus.zone/router_v3/find_routes'].join('');
 
-        const [suiMod, cetusMod, bnMod] = await Promise.all([
+        const [suiTxMod, suiClientMod, cetusMod, bnMod] = await Promise.all([
           import(cdnBase + '@mysten/sui@1.14.0/transactions/+esm'),
-          import(cdnBase + '@cetusprotocol/aggregator-sdk@latest/+esm'),
+          import(cdnBase + '@mysten/sui@1.14.0/client/+esm'),
+          import(cdnBase + '@cetusprotocol/aggregator-sdk@1.1.12/+esm'),
           import(cdnBase + 'bn.js@5.2.1/+esm')
         ]);
 
-        const Transaction = suiMod.Transaction;
+        const Transaction = suiTxMod.Transaction;
+        const SuiClient = suiClientMod.SuiClient;
         const BN = bnMod.default || bnMod;
+
+        const rpcClient = new SuiClient({ url: SUI_RPCS[0] });
         const aggregator = new cetusMod.AggregatorClient({
           endpoint: apiBase,
+          signer: userAddress,
+          client: rpcClient,
         });
 
         log('2/2 Ищу маршрут и собираю транзакцию...');
@@ -482,6 +488,7 @@ throw new Error('Укажите разные корректные Coin Type.');
           amount: new BN(rawAmount),
           byAmountIn: true,
         });
+
 
         if (!routers || routers.insufficientLiquidity) {
           throw new Error('Маршрут не найден или недостаточно ликвидности.');
