@@ -115,7 +115,14 @@
     const decimalsInput = document.getElementById('decimals');
     const logEl = document.getElementById('log');
 
-    const SUI_RPC = ['https://', 'fullnode.mainnet.sui.io'].join('');
+        const SUI_RPCS = [
+      ['https://', 'publicnode.com'].join(''),
+      ['https://', 'sui-mainnet-endpoint.blockvision.org'].join(''),
+      ['https://', 'fullnode.mainnet.sui.io'].join('')
+    ];
+
+
+
     const registeredWallets = [];
     let standardWallet = null;
     let standardAccount = null;
@@ -149,16 +156,26 @@
       detail: { register: registerWallet }
     }));
 
-    async function suiRpc(method, params) {
-      const resp = await fetch(SUI_RPC, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
-      });
-      const json = await resp.json();
-      if (json.error) throw new Error(json.error.message);
-      return json.result;
+        async function suiRpc(method, params) {
+      let lastErr;
+      for (const rpcUrl of SUI_RPCS) {
+        try {
+          const resp = await fetch(rpcUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+          });
+          if (!resp.ok) throw new Error('HTTP ' + resp.status);
+          const json = await resp.json();
+          if (json.error) throw new Error(json.error.message);
+          return json.result;
+        } catch (e) {
+          lastErr = e;
+        }
+      }
+      throw lastErr || new Error('Все RPC-узлы Sui недоступны');
     }
+
 
     async function updateDecimals(coinType) {
       if (coinDecimalsMap.has(coinType)) {
