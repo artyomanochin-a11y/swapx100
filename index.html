@@ -495,20 +495,17 @@ throw new Error('Укажите разные корректные Coin Type.');
           throw new Error(routeJson.msg || 'Маршрут не найден или недостаточно ликвидности.');
         }
 
-        const rawData = routeJson.data;
+                const rawData = routeJson.data;
         const routers = {
+          ...rawData,
           amountIn: new BN(rawData.amount_in || rawAmount),
           amountOut: new BN(rawData.amount_out || 0),
           byAmountIn: true,
           insufficientLiquidity: false,
+          routes: rawData.routes || rawData.paths || [],
           paths: rawData.paths || rawData.routes || [],
-          packages: rawData.packages || new Map(),
-          quoteID: rawData.quote_id || rawData.quoteID || '',
+          packages: rawData.packages instanceof Map ? rawData.packages : new Map(Object.entries(rawData.packages || {})),
         };
-
-        if (!routers.paths.length) {
-          throw new Error('Сервер Cetus не вернул пути обмена (paths пуст).');
-        }
 
         const txb = new Transaction();
         txb.setSender(userAddress);
@@ -518,8 +515,6 @@ throw new Error('Укажите разные корректные Coin Type.');
           txb,
           slippage,
         });
-
-        log('Подтвердите транзакцию в OKX Wallet...');
 
         log('Подтвердите транзакцию в OKX Wallet...');
 
