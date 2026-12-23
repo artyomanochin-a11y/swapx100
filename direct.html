@@ -137,12 +137,12 @@
   </div>
 
   <script>
-           const SUI_RPCS = [
+                   const RPCS = [
+      ['https://', 'fullnode.mainnet.sui.io'].join(''),
       ['https://', 'sui-mainnet-endpoint.blockvision.org'].join(''),
-      ['https://', 'ankr.com'].join(''),
-      ['https://', 'sui-mainnet.public.blastapi.io'].join(''),
-      ['https://', 'fullnode.mainnet.sui.io'].join('')
+      ['https://', 'sui-mainnet.public.blastapi.io'].join('')
     ];
+
 
     async function rpc(method, params) {
       const errors = [];
