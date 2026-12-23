@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title> Swap </title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #0d1015;
+      color: #f3f4f6;
+      font-family: system-ui, -apple-system, sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 460px;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+    }
+    h1 { margin: 0 0 14px; font-size: 19px; }
+    label { display: block; margin-top: 12px; font-size: 13px; color: #8b949e; }
+    input, button {
+      width: 100%;
+      margin-top: 6px;
+      padding: 11px 12px;
+      border-radius: 10px;
+      border: 1px solid #30363d;
+      background: #0d1015;
+      color: #fff;
+      font-size: 14px;
+    }
+    input:focus { outline: none; border-color: #2f81f7; }
+    button {
+      border: none;
+      background: #238636;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 12px;
+    }
+    button.connect { background: #2f81f7; margin-top: 0; }
+    button.quote { background: #1f6feb; }
+    button.secondary { background: #21262d; border: 1px solid #30363d; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .addr { margin-top: 10px; font-size: 13px; color: #3fb950; word-break: break-all; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .chip {
+      width: auto;
+      margin: 0;
+      padding: 6px 10px;
+      font-size: 12px;
+      background: #21262d;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      color: #e6edf3;
+    }
+    .swap-dir-btn {
+      width: auto;
+      margin: 8px auto 0;
+      padding: 6px 14px;
+      font-size: 12px;
+      background: #21262d;
+      border: 1px solid #30363d;
+      display: block;
+    }
+    .info-box {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 10px;
+      background: #0d1015;
+      border: 1px solid #2f81f7;
+      font-size: 13px;
+      display: none;
+    }
+    .log {
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 10px;
+      background: #0d1015;
+      border: 1px solid #21262d;
+      font-size: 13px;
+      color: #c9d1d9;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 200px;
+      overflow-y: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Прямой контракт Cetus (Любые монеты)</h1>
+
+    <button id="connectBtn" class="connect" type="button">Подключить OKX Wallet (Sui)</button>
+    <div id="account" class="addr"></div>
+
+    <label>Отдаете — Продажа (выберите из списка или вставьте контракт)</label>
+    <div class="chips" id="sellChips"></div>
+    <input id="sellCoinInput" value="0x2::sui::SUI" placeholder="Coin Type продажи (0x...::module::TOKEN)" />
+
+    <button id="flipBtn" class="swap-dir-btn" type="button">⇅ Поменять местами (Покупка / Продажа)</button>
+
+    <label>Получаете — Покупка (выберите из списка или вставьте контракт)</label>
+    <div class="chips" id="buyChips"></div>
+    <input id="buyCoinInput" value="0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC" placeholder="Coin Type покупки (0x...::module::TOKEN)" />
+    
+    <label>ID пула Cetus (вставьте свой Pool ID или нажмите «Найти пул»)</label>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <input id="poolIdInput" placeholder="0x... (ID пула из Suiscan / OKX)" style="flex:1;" />
+      <button id="findPoolBtn" class="secondary" type="button" style="width:auto; margin-top:6px; white-space:nowrap;">Найти пул</button>
+    </div>
+
+    
+
+    
+    <label>Сумма продажи (отдаваемого токена)</label>
+    <input id="amountInput" type="number" step="any" min="0.000001" value="0.1" />
+
+    <div id="quoteBox" class="info-box">
+      <div id="quotePairText" style="color:#8b949e; font-size:12px;"></div>
+      <div id="quoteOutText" style="font-size:16px; font-weight:700; color:#3fb950; margin-top:4px;"></div>
+      <div id="quoteRateText" style="color:#c9d1d9; margin-top:4px;"></div>
+      <div id="quoteBalText" style="color:#58a6ff; font-size:12px; margin-top:6px;"></div>
+    </div>
+
+    <button id="quoteBtn" class="quote" type="button">Узнать курс</button>
+    <button id="swapBtn" type="button" disabled>Обменять напрямую через контракт</button>
+
+    <div id="log" class="log">1. Подключите кошелек, выберите пару или вставьте Pool ID.</div>
+  </div>
+
+  <script>
+           const RPCS = [
+      ['https://', 'fullnode.mainnet.sui.io'].join(''),
+      ['https://', 'publicnode.com'].join(''),
+      ['https://', 'sui-mainnet-endpoint.blockvision.org'].join(''),
+      ['https://', 'nodeinfra.com'].join(''),
+      ['https://', 'mainnet.suiet.app'].join('')
+    ];
+
+    async function rpc(method, params) {
+      const errors = [];
+      const calls = RPCS.map(async function(url) {
+        const controller = new AbortController();
+        const timer = setTimeout(function() { controller.abort(); }, 15000);
+        try {
+          const r = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: method, params: params }),
+            signal: controller.signal
+          });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          const j = await r.json();
+          if (j.error) throw new Error(j.error.message);
+          return j.result;
+        } catch (err) {
+          errors.push(url.replace('https://', '') + ': ' + (err.name === 'AbortError' ? 'таймаут 15с' : err.message));
+          throw err;
+        } finally {
+          clearTimeout(timer);
+        }
+      });
+
+      try {
+        return await Promise.any(calls);
+      } catch (_) {
+        throw new Error('Узлы Sui не ответили:\n' + errors.join('\n'));
+      }
+    }
+             
+
+
+
+    const CETUS_INTEGRATE = '0x996c4d9480708fb8b92aa7acf819fb0497b5ec8e65ba06601cae2fb6db3312c3';
+    const CETUS_CONFIG = '0xdaa46292632c3c4d8f31f23ea0f9b36a28ff3677e9684980e4438403a67a3d8f';
+    const CETUS_CLMM_PKG = '0x1eabed72c53feb3805120a081dc15963c204dc8d091542592abaf7a35689b2fb';
+    const SUI_CLOCK = '0x0000000000000000000000000000000000000000000000000000000000000006';
+    const SUI_TYPE = '0x2::sui::SUI';
+    const SUI_TYPE_LONG = '0x0000000000000000000000000000000000000000000000000000000000000002::sui::SUI';
+
+    const MIN_SQRT_PRICE = '4295048016';
+    const MAX_SQRT_PRICE = '79226673515401279992447579055';
+
+    const connectBtn = document.getElementById('connectBtn');
+    const flipBtn = document.getElementById('flipBtn');
+    const findPoolBtn = document.getElementById('findPoolBtn');
+    const quoteBtn = document.getElementById('quoteBtn');
+    const swapBtn = document.getElementById('swapBtn');
+    const accountEl = document.getElementById('account');
+    const sellChips = document.getElementById('sellChips');
+    const buyChips = document.getElementById('buyChips');
+    const sellCoinInput = document.getElementById('sellCoinInput');
+    const buyCoinInput = document.getElementById('buyCoinInput');
+    const poolIdInput = document.getElementById('poolIdInput');
+    const amountInput = document.getElementById('amountInput');
+    const quoteBox = document.getElementById('quoteBox');
+    const quotePairText = document.getElementById('quotePairText');
+    const quoteOutText = document.getElementById('quoteOutText');
+    const quoteRateText = document.getElementById('quoteRateText');
+    const quoteBalText = document.getElementById('quoteBalText');
+    const logEl = document.getElementById('log');
+
+    const registeredWallets = [];
+    let stdWallet = null;
+    let stdAccount = null;
+    let userAddress = null;
+    let resolvedSwap = null;
+
+    const decimalsCache = new Map([
+      ['0x2::sui::SUI', 9],
+      ['0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC', 6],
+      ['0x06864a6f921804860930db6ddbe2e16acdf8504495ea7481637a1c8b9a8fe54b::cetus::CETUS', 9]
+    ]);
+
+    function log(t) { logEl.textContent = t; }
+
+    function reg(w) { if (w && !registeredWallets.includes(w)) registeredWallets.push(w); }
+    window.addEventListener('wallet-standard:register-wallet', function(e) {
+      if (typeof e.detail === 'function') e.detail({ register: reg });
+    });
+    window.dispatchEvent(new CustomEvent('wallet-standard:app-ready', { detail: { register: reg } }));
+
+    async function rpc(method, params) {
+      const calls = RPCS.map(async function(url) {
+        const r = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: method, params: params })
+        });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const j = await r.json();
+        if (j.error) throw new Error(j.error.message);
+        return j.result;
+      });
+      return Promise.any(calls);
+    }
+
+    function normalizeType(t) {
+      return t.trim().replace(/^0x0+2::sui::SUI$/, SUI_TYPE);
+    }
+
+    function fullHexType(t) {
+      const clean = normalizeType(t);
+      if (clean === SUI_TYPE) return SUI_TYPE_LONG;
+      const parts = clean.split('::');
+      if (parts[0].startsWith('0x') && parts[0].length < 66) {
+        parts[0] = '0x' + parts[0].slice(2).padStart(64, '0');
+      }
+      return parts.join('::');
+    }
+
+    function addChip(container, label, coinType, isSell) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip';
+      b.textContent = label;
+      b.onclick = function() {
+        if (isSell) {
+          sellCoinInput.value = coinType;
+        } else {
+          buyCoinInput.value = coinType;
+        }
+        poolIdInput.value = '';
+        resolvedSwap = null;
+        quoteBox.style.display = 'none';
+      };
+      container.appendChild(b);
+    }
+
+    function renderDefaultChips() {
+      const list = [
+        { sym: 'SUI', type: '0x2::sui::SUI' },
+        { sym: 'USDC', type: '0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC' },
+        { sym: 'CETUS', type: '0x06864a6f921804860930db6ddbe2e16acdf8504495ea7481637a1c8b9a8fe54b::cetus::CETUS' },
+        { sym: 'XO', type: '0x90f9eb95f62d31fbe2179313547e360db86d88d2399103a94286291b63f469ba::xo::XO' }
+      ];
+      sellChips.innerHTML = '';
+      buyChips.innerHTML = '';
+      list.forEach(function(item) {
+        addChip(sellChips, item.sym, item.type, true);
+        addChip(buyChips, item.sym, item.type, false);
+      });
+    }
+    renderDefaultChips();
+
+    flipBtn.onclick = function() {
+      const tmp = sellCoinInput.value;
+      sellCoinInput.value = buyCoinInput.value;
+      buyCoinInput.value = tmp;
+      resolvedSwap = null;
+      quoteBox.style.display = 'none';
+    };
+
+        async function readOrFindPool() {
+      findPoolBtn.disabled = true;
+      try {
+        let pid = poolIdInput.value.trim();
+        const sellCoin = normalizeType(sellCoinInput.value);
+        const buyCoin = normalizeType(buyCoinInput.value);
+
+        if (!pid) {
+          log('Ищу пул Cetus для выбранной пары в блокчейне...');
+          pid = await findPoolForPair(sellCoin, buyCoin);
+          if (!pid) {
+            throw new Error('Пул для этой пары не найден автоматически. Вставьте Pool ID вручную из OKX / Suiscan.');
+          }
+          poolIdInput.value = pid;
+        }
+
+        log('Читаю монеты из пула ' + pid.slice(0, 10) + '...');
+        const obj = await rpc('sui_getObject', [pid, { showType: true }]);
+        const match = (obj?.data?.type || '').match(/<([^,]+),\s*([^>]+)>/);
+        if (!match) {
+          throw new Error('Указанный объект не является пулом Cetus CLMM.');
+        }
+
+        const cA = normalizeType(match[1]);
+        const cB = normalizeType(match[2]);
+        if (sellCoin === cB) {
+          sellCoinInput.value = cB;
+          buyCoinInput.value = cA;
+        } else {
+          sellCoinInput.value = cA;
+          buyCoinInput.value = cB;
+        }
+
+        await calculateDirectQuote();
+      } catch (e) {
+        log('Ошибка пула: ' + (e.message || 'Нет ответа от сети Sui (проверьте интернет/VPN)'));
+      } finally {
+        findPoolBtn.disabled = false;
+      }
+    }
+
+    findPoolBtn.onclick = readOrFindPool;
+    poolIdInput.addEventListener('change', function() {
+      if (poolIdInput.value.trim().startsWith('0x')) readOrFindPool();
+    });
+
+async function getDecimals(coinType) {
+const norm = normalizeType(coinType);
+if (decimalsCache.has(norm)) return decimalsCache.get(norm);
+try {
+const meta = await rpc('suix_getCoinMetadata', [norm]);
+if (meta && typeof meta.decimals === 'number') {
+decimalsCache.set(norm, meta.decimals);
+return meta.decimals;
+}
+} catch (_) {}
+return 9;
+}
+async function loadUserBalances() {
+if (!userAddress) return;
+try {
+const bals = await rpc('suix_getAllBalances', [userAddress]);
+if (!bals || !bals.length) return;
+sellChips.innerHTML = '';
+for (const b of bals) {
+const norm = normalizeType(b.coinType);
+const dec = await getDecimals(norm);
+const sym = norm.split('::').pop();
+const val = (Number(b.totalBalance) / (10 ** dec)).toLocaleString('ru-RU', { maximumFractionDigits: 4 });
+addChip(sellChips, sym + ' (' + val + ')', norm, true);
+}
+} catch (_) {}
+}
+async function findPoolForPair(sellCoin, buyCoin) {
+const hexSell = fullHexType(sellCoin);
+const hexBuy = fullHexType(buyCoin);
+const pkgSell = hexSell.split('::')[0];
+const pkgBuy = hexBuy.split('::')[0];
+// Поиск транзакций по менее стандартному токену пары
+const searchPkg = (sellCoin === SUI_TYPE) ? pkgBuy : pkgSell;
+const txRes = await rpc('suix_queryTransactionBlocks', [
+{ filter: { InputObject: searchPkg }, options: { showObjectChanges: true } },
+null,
+50,
+true
+]).catch(function() { return { data: [] }; });
+const candidates = [];
+for (const tx of (txRes.data || [])) {
+for (const ch of (tx.objectChanges || [])) {
+if (ch.objectType && ch.objectType.includes('::pool::Pool<')) {
+const m = ch.objectType.match(/<([^,]+),\s*([^>]+)>/);
+if (m) {
+const a = normalizeType(m[1]);
+const b = normalizeType(m[2]);
+if ((a === sellCoin && b === buyCoin) || (a === buyCoin && b === sellCoin)) {
+candidates.push(ch.objectId);
+}
+}
+}
+}
+}
+const eventsRes = await rpc('suix_queryEvents', [
+{ MoveEventType: CETUS_CLMM_PKG + '::factory::CreatePoolEvent' },
+null,
+50,
+true
+]).catch(function() { return { data: [] }; });
+for (const ev of (eventsRes.data || [])) {
+const p = ev.parsedJson;
+if (p && p.pool_id) {
+const a = normalizeType('0x' + p.coin_type_a);
+const b = normalizeType('0x' + p.coin_type_b);
+if ((a === sellCoin && b === buyCoin) || (a === buyCoin && b === sellCoin)) {
+candidates.push(p.pool_id);
+}
+}
+}
+let bestId = null;
+let maxLiq = -1n;
+for (const pid of [...new Set(candidates)]) {
+try {
+const obj = await rpc('sui_getObject', [pid, { showContent: true }]);
+const liq = BigInt(obj?.data?.content?.fields?.liquidity || 0);
+if (liq > maxLiq) {
+maxLiq = liq;
+bestId = pid;
+}
+} catch (_) {}
+}
+return bestId;
+}
+async function calculateDirectQuote() {
+quoteBtn.disabled = true;
+try {
+const sellCoin = normalizeType(sellCoinInput.value);
+const buyCoin = normalizeType(buyCoinInput.value);
+const amtFloat = parseFloat(amountInput.value.replace(',', '.'));
+if (!sellCoin || !buyCoin || sellCoin === buyCoin) {
+throw new Error('Выберите две разные монеты для продажи и покупки.');
+}
+if (!amtFloat || amtFloat <= 0) {
+throw new Error('Введите сумму продажи больше 0.');
+}
+let poolId = poolIdInput.value.trim();
+if (!poolId) {
+log('Ищу пул Cetus для выбранной пары в блокчейне...');
+poolId = await findPoolForPair(sellCoin, buyCoin);
+if (!poolId) {
+throw new Error('Пул для этой пары не найден автоматически. Вставьте Pool ID вручную из OKX / Suiscan в поле «ID пула Cetus».');
+}
+poolIdInput.value = poolId;
+}
+log('Читаю курс из пула Cetus в блокчейне...');
+const poolObj = await rpc('sui_getObject', [poolId, { showType: true, showContent: true }]);
+const match = (poolObj?.data?.type || '').match(/<([^,]+),\s*([^>]+)>/);
+if (!match) throw new Error('Некорректный ID пула Cetus.');
+const coinA = normalizeType(match[1]);
+const coinB = normalizeType(match[2]);
+let dir;
+if (sellCoin === coinA && buyCoin === coinB) {
+dir = 'a2b';
+} else if (sellCoin === coinB && buyCoin === coinA) {
+dir = 'b2a';
+} else {
+throw new Error('Указанный пул содержит ' + coinA.split('::').pop() + ' / ' + coinB.split('::').pop() + ', а у вас выбрана другая пара.');
+}
+const decs = await Promise.all([getDecimals(coinA), getDecimals(coinB)]);
+const decA = decs[0];
+const decB = decs[1];
+const fields = poolObj.data.content.fields;
+const sqrtPrice = BigInt(fields.current_sqrt_price);
+// Цена 1 CoinA в CoinB
+const rateAtoB = (Number(sqrtPrice) / (2 ** 64)) ** 2 * (10 ** (decA - decB));
+const unitRate = (dir === 'a2b') ? rateAtoB : (1 / rateAtoB);
+const feeRate = Number(fields.fee_rate || 2500) / 1000000;
+const estimatedOut = amtFloat * unitRate * (1 - feeRate);
+const sellSym = sellCoin.split('::').pop();
+const buySym = buyCoin.split('::').pop();
+resolvedSwap = {
+poolId: poolId,
+coinA: coinA,
+coinB: coinB,
+dir: dir,
+payCoinType: sellCoin,
+payDecimals: (dir === 'a2b') ? decA : decB
+};
+quoteBox.style.display = 'block';
+quotePairText.textContent = 'Пул Cetus: ' + coinA.split('::').pop() + ' / ' + coinB.split('::').pop() + ' (комиссия ' + (feeRate * 100).toFixed(2) + '%)';
+quoteOutText.textContent = 'Вы получите: ≈ ' + estimatedOut.toLocaleString('ru-RU', { maximumFractionDigits: 6 }) + ' ' + buySym;
+quoteRateText.textContent = 'Курс: 1 ' + sellSym + ' ≈ ' + unitRate.toLocaleString('ru-RU', { maximumFractionDigits: 6 }) + ' ' + buySym;
+if (userAddress) {
+swapBtn.disabled = false;
+const balRes = await rpc('suix_getBalance', [userAddress, sellCoin]).catch(function() { return null; });
+if (balRes) {
+const avail = Number(balRes.totalBalance || 0) / (10 ** resolvedSwap.payDecimals);
+quoteBalText.textContent = 'Доступно для продажи: ' + avail.toLocaleString('ru-RU', { maximumFractionDigits: 6 }) + ' ' + sellSym;
+}
+}
+log('Курс рассчитан напрямую из блокчейна. Можно нажимать «Обменять».');
+} catch (e) {
+resolvedSwap = null;
+swapBtn.disabled = true;
+quoteBox.style.display = 'none';
+log('Ошибка расчёта курса:\n' + (e.message || e));
+} finally {
+quoteBtn.disabled = false;
+}
+}
+quoteBtn.onclick = calculateDirectQuote;
+connectBtn.onclick = async function() {
+log('Подключаю OKX Wallet (Sui)...');
+try {
+for (let i = 0; i < 10; i++) {
+if (registeredWallets.some(function(w) { return w.chains?.some(function(c) { return c.startsWith('sui:'); }); }) || window.okxwallet?.sui) break;
+await new Promise(function(r) { setTimeout(r, 150); });
+}
+const okx = registeredWallets.find(function(w) { return w.chains?.some(function(c) { return c.startsWith('sui:'); }); }) || registeredWallets[0];
+if (okx?.features['standard:connect']) {
+const res = await okx.features['standard:connect'].connect();
+stdWallet = okx;
+stdAccount = res.accounts.find(function(a) { return a.address.startsWith('0x') && a.address.length >= 60; }) || res.accounts[0];
+userAddress = stdAccount.address;
+} else if (window.okxwallet?.sui) {
+const res = await window.okxwallet.sui.connect();
+userAddress = res.address;
+} else {
+throw new Error('Sui-провайдер OKX Wallet не найден.');
+}
+accountEl.textContent = 'Адрес Sui: ' + userAddress;
+await loadUserBalances();
+if (resolvedSwap) swapBtn.disabled = false;
+log('Кошелек подключен! Ваши монеты загружены в кнопки «Продажа».');
+} catch (e) {
+log('Ошибка подключения: ' + (e.message || e));
+}
+};
+swapBtn.onclick = async function() {
+if (!userAddress) return;
+swapBtn.disabled = true;
+try {
+if (!resolvedSwap) {
+await calculateDirectQuote();
+}
+if (!resolvedSwap) return;
+const amtFloat = parseFloat(amountInput.value.replace(',', '.'));
+const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))).toString();
+log('1/2 Собираю монеты ' + resolvedSwap.payCoinType.split('::').pop() + ' в кошельке...');
+const coins = await rpc('suix_getCoins', [userAddress, resolvedSwap.payCoinType, null, null]);
+if (!coins.data || !coins.data.length) {
+throw new Error('В кошельке нет монет ' + resolvedSwap.payCoinType.split('::').pop());
+}
+const gasReserve = resolvedSwap.payCoinType === SUI_TYPE ? 30000000n : 0n;
+let collected = 0n;
+const selectedIds = [];
+for (const c of coins.data) {
+selectedIds.push(c.coinObjectId);
+collected += BigInt(c.balance);
+if (collected >= BigInt(rawAmount) + gasReserve) break;
+}
+if (collected < BigInt(rawAmount) + gasReserve) {
+throw new Error('Недостаточно баланса ' + resolvedSwap.payCoinType.split('::').pop() + ' (или SUI на газ).');
+}
+log('2/2 Отправляю вызов в смарт-контракт Cetus...');
+const fnName = resolvedSwap.dir === 'a2b' ? 'swap_a2b' : 'swap_b2a';
+const sqrtLimit = resolvedSwap.dir === 'a2b' ? MIN_SQRT_PRICE : MAX_SQRT_PRICE;
+const txData = await rpc('unsafe_moveCall', [
+userAddress,
+CETUS_INTEGRATE,
+'pool_script_v2',
+fnName,
+[resolvedSwap.coinA, resolvedSwap.coinB],
+[
+CETUS_CONFIG,
+resolvedSwap.poolId,
+selectedIds,
+rawAmount,
+'0',
+sqrtLimit,
+true,
+SUI_CLOCK
+],
+null,
+'30000000'
+]);
+log('Подтвердите транзакцию в OKX Wallet...');
+let res;
+if (stdWallet?.features['sui:signAndExecuteTransactionBlock']) {
+res = await stdWallet.features['sui:signAndExecuteTransactionBlock'].signAndExecuteTransactionBlock({
+transactionBlock: { serialize: function() { return txData.txBytes; } },
+account: stdAccount,
+chain: 'sui:mainnet'
+});
+} else if (window.okxwallet?.sui) {
+res = await window.okxwallet.sui.signAndExecuteTransactionBlock({
+transactionBlock: txData.txBytes
+});
+} else {
+throw new Error('OKX Wallet не вернул метод подписи.');
+}
+log('Своп выполнен напрямую через контракт!\nDigest: ' + res.digest);
+await loadUserBalances();
+await calculateDirectQuote();
+} catch (e) {
+log('Ошибка контракта:\n' + (e.message || JSON.stringify(e)));
+} finally {
+swapBtn.disabled = false;
+}
+};
+      </script>
+</body>
+</html>
