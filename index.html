@@ -350,7 +350,31 @@ throw new Error('Укажите разные корректные Coin Type.');
           slippage,
         });
 
-        log('Подтвердите транзакцию в OKX Wallet...');
- </script>
+                log('Подтвердите транзакцию в OKX Wallet...');
+        let result;
+        if (standardWallet && standardWallet.features['sui:signAndExecuteTransaction']) {
+          result = await standardWallet.features['sui:signAndExecuteTransaction'].signAndExecuteTransaction({
+            transaction: txb,
+            account: standardAccount,
+            chain: 'sui:mainnet',
+          });
+        } else {
+          result = await window.okxwallet.sui.signAndExecuteTransaction({
+            transaction: txb,
+          });
+        }
+
+        log('Своп выполнен! Digest: ' + result.digest);
+        await loadWalletCoins(userAddress);
+      } catch (err) {
+        log('Ошибка свопа:\n' + (err?.message || JSON.stringify(err)));
+      } finally {
+        swapBtn.disabled = false;
+      }
+    });
+
+    log('1. Готово. Нажмите «Подключить OKX Wallet (Sui)».');
+  </script>
 </body>
 </html>
+
