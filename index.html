@@ -84,10 +84,11 @@
         <label>Сумма</label>
         <input id="amount" type="number" step="any" min="0.000001" value="0.1" />
       </div>
-      <div class="small">
-        <label>Decimals</label>
-        <input id="decimals" type="number" value="9" />
+            <div class="small">
+        <label>Decimals (авто)</label>
+        <input id="decimals" type="number" value="9" readonly style="color:#8b949e; cursor:default;" />
       </div>
+
     </div>
 
     <label>Получаете (нажмите на монету или вставьте контракт)</label>
@@ -124,10 +125,12 @@
     const logEl = document.getElementById('log');
 
         const SUI_RPCS = [
-      ['https://', 'publicnode.com'].join(''),
-      ['https://', 'sui-mainnet-endpoint.blockvision.org'].join(''),
-      ['https://', 'fullnode.mainnet.sui.io'].join('')
+      ['https://', 'https://nodeinfra.com'].join(''),
+      ['https://', 'mainnet.suiet.app'].join(''),
+      ['https://', 'https://publicnode.com'].join('')
     ];
+
+
 
 
 
@@ -183,20 +186,40 @@
       }
       throw lastErr || new Error('Все RPC-узлы Sui недоступны');
     }
-
-
-    async function updateDecimals(coinType) {
+    async function getCoinDecimals(coinType) {
       if (coinDecimalsMap.has(coinType)) {
-        decimalsInput.value = coinDecimalsMap.get(coinType);
-        return;
+        return coinDecimalsMap.get(coinType);
       }
       try {
         const meta = await suiRpc('suix_getCoinMetadata', [coinType]);
         if (meta && typeof meta.decimals === 'number') {
           coinDecimalsMap.set(coinType, meta.decimals);
-          decimalsInput.value = meta.decimals;
+          return meta.decimals;
         }
       } catch (_) {}
+
+      try {
+        const url = ['https://', 'api-sui.cetus.zone/v2/sui/coins_info'].join('');
+        const resp = await fetch(url);
+        if (resp.ok) {
+          const json = await resp.json();
+          const list = json?.data?.list || json?.data || [];
+          const found = list.find(c => c.coin_type === coinType || c.address === coinType);
+          if (found && typeof found.decimals === 'number') {
+            coinDecimalsMap.set(coinType, found.decimals);
+            return found.decimals;
+          }
+        }
+      } catch (_) {}
+
+      return 9;
+    }
+
+    async function updateDecimals(coinType) {
+      decimalsInput.value = '...';
+      const dec = await getCoinDecimals(coinType);
+      decimalsInput.value = dec;
+      return dec;
     }
 
         const fromChips = document.getElementById('fromChips');
