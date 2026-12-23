@@ -542,52 +542,55 @@ await calculateDirectQuote();
 if (!resolvedSwap) return;
 const amtFloat = parseFloat(amountInput.value.replace(',', '.'));
 const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))).toString();
-        log('1/2 Собираю монеты ' + resolvedSwap.payCoinType.split('::').pop() + ' в кошельке...');
-        let coins = await rpc('suix_getCoins', [userAddress, resolvedSwap.payCoinType]).catch(function() { return null; });
-        if (!coins || !coins.data || !coins.data.length) {
-          const allCoins = await rpc('suix_getAllCoins', [userAddress]);
-          const filtered = (allCoins?.data || []).filter(function(c) {
-            return normalizeType(c.coinType) === resolvedSwap.payCoinType;
-          });
-          coins = { data: filtered };
-        }
-        if (!coins.data || !coins.data.length) {
+               log('1/3 Запрашиваю объекты монет ' + resolvedSwap.payCoinType.split('::').pop() + '...');
+        const allCoins = await rpc('suix_getAllCoins', [userAddress, null, 100]);
+        const filtered = (allCoins?.data || []).filter(function(c) {
+          return normalizeType(c.coinType) === resolvedSwap.payCoinType;
+        });
+
+        if (!filtered.length) {
           throw new Error('В кошельке не найдены объекты монет ' + resolvedSwap.payCoinType.split('::').pop());
         }
-const gasReserve = resolvedSwap.payCoinType === SUI_TYPE ? 30000000n : 0n;
-let collected = 0n;
-const selectedIds = [];
-for (const c of coins.data) {
-selectedIds.push(c.coinObjectId);
-collected += BigInt(c.balance);
-if (collected >= BigInt(rawAmount) + gasReserve) break;
-}
-if (collected < BigInt(rawAmount) + gasReserve) {
-throw new Error('Недостаточно баланса ' + resolvedSwap.payCoinType.split('::').pop() + ' (или SUI на газ).');
-}
-log('2/2 Отправляю вызов в смарт-контракт Cetus...');
-const fnName = resolvedSwap.dir === 'a2b' ? 'swap_a2b' : 'swap_b2a';
-const sqrtLimit = resolvedSwap.dir === 'a2b' ? MIN_SQRT_PRICE : MAX_SQRT_PRICE;
-const txData = await rpc('unsafe_moveCall', [
-userAddress,
-CETUS_INTEGRATE,
-'pool_script_v2',
-fnName,
-[resolvedSwap.coinA, resolvedSwap.coinB],
-[
-CETUS_CONFIG,
-resolvedSwap.poolId,
-selectedIds,
-rawAmount,
-'0',
-sqrtLimit,
-true,
-SUI_CLOCK
-],
-null,
-'30000000'
-]);
-log('Подтвердите транзакцию в OKX Wallet...');
+
+        const gasReserve = resolvedSwap.payCoinType === SUI_TYPE ? 30000000n : 0n;
+        let collected = 0n;
+        const selectedIds = [];
+        for (const c of filtered) {
+          selectedIds.push(c.coinObjectId);
+          collected += BigInt(c.balance);
+          if (collected >= BigInt(rawAmount) + gasReserve) break;
+        }
+
+        if (collected < BigInt(rawAmount) + gasReserve) {
+          throw new Error('Недостаточно баланса ' + resolvedSwap.payCoinType.split('::').pop() + ' (или SUI на газ).');
+        }
+
+        log('2/3 Собираю транзакцию (найдено монет: ' + selectedIds.length + ')...');
+        const fnName = resolvedSwap.dir === 'a2b' ? 'swap_a2b' : 'swap_b2a';
+        const sqrtLimit = resolvedSwap.dir === 'a2b' ? MIN_SQRT_PRICE : MAX_SQRT_PRICE;
+
+        const txData = await rpc('unsafe_moveCall', [
+          userAddress,
+          CETUS_INTEGRATE,
+          'pool_script_v2',
+          fnName,
+          [resolvedSwap.coinA, resolvedSwap.coinB],
+          [
+            CETUS_CONFIG,
+            resolvedSwap.poolId,
+            selectedIds,
+            rawAmount,
+            '0',
+            sqrtLimit,
+            true,
+            SUI_CLOCK
+          ],
+          null,
+          '30000000'
+        ]);
+
+        log('3/3 Открываю окно подписи OKX Wallet...');
+
 let res;
 if (stdWallet?.features['sui:signAndExecuteTransactionBlock']) {
 res = await stdWallet.features['sui:signAndExecuteTransactionBlock'].signAndExecuteTransactionBlock({
