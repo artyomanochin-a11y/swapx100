@@ -288,7 +288,7 @@ if (!userAddress || !userAddress.startsWith('0x')) {
 log('Получен неверный формат адреса (не Sui): ' + userAddress);
 return;
 }
-accountEl.textContent = Адрес Sui: ${userAddress};
+accountEl.textContent = 'Адрес Sui: ' + userAddress;
 swapBtn.disabled = false;
 refreshBtn.style.display = 'block';
 await loadWalletCoins(userAddress);
