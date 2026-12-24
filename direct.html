@@ -644,34 +644,31 @@ throw new Error('Недостаточно баланса (или не хвата
                                         var CETUS_ACTUAL_INTEGRATE = '0x996c4d9480708fb8b92aa7acf819fb0497b5ec8e65ba06601cae2fb6db3312c3';
         var activeMod = 'pool_script';
         var isV2 = false;
-        try {
-          var qPkg2 = 'query($pool: SuiAddress!) {' +
+                try {
+          var qPkg2 = 'query($pool: SuiAddress!, $fn: String!) {' +
             ' object(address: $pool) {' +
             ' previousTransaction { effects { dependencies { address asMovePackage {' +
-            ' m2: module(name: "pool_script_v2") { name }' +
-            ' m1: module(name: "pool_script") { name }' +
+            ' m2: module(name: "pool_script_v2") { name function(name: $fn) { parameters { repr } } }' +
+            ' m1: module(name: "pool_script") { name function(name: $fn) { parameters { repr } } }' +
             ' } } } } } }';
-          var dPkg = await gql(qPkg2, { pool: resolvedSwap.poolId });
+          var dPkg = await gql(qPkg2, { pool: resolvedSwap.poolId, fn: fnName });
           var pObj = dPkg && dPkg.object && dPkg.object.previousTransaction;
           var deps = (pObj && pObj.effects && pObj.effects.dependencies) || new Array();
           for (var dIdx = 0; dIdx < deps.length; dIdx++) {
             var dep = deps.at(dIdx);
             var pkgObj = dep && dep.asMovePackage;
-            if (pkgObj && pkgObj.m2) {
+            var modFound = (pkgObj && pkgObj.m2) || (pkgObj && pkgObj.m1);
+            if (modFound && modFound.function) {
               CETUS_ACTUAL_INTEGRATE = dep.address;
-              activeMod = 'pool_script_v2';
-              isV2 = true;
-              break;
-            }
-            if (pkgObj && pkgObj.m1) {
-              CETUS_ACTUAL_INTEGRATE = dep.address;
-              activeMod = 'pool_script';
-                            isV2 = true;
-
-              break;
+              activeMod = modFound.name;
+              var pList = (modFound.function.parameters || new Array()).map(function(x) { return x.repr; });
+              throw new Error('Сигнатура ' + activeMod + '::' + fnName + ' (' + pList.length + '):\n' + pList.join('\n'));
             }
           }
-        } catch (_) {}
+        } catch (errSig) {
+          if (errSig && errSig.message && errSig.message.indexOf('Сигнатура') === 0) throw errSig;
+        }
+
 
 
 
