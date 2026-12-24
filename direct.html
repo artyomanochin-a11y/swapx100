@@ -424,57 +424,60 @@ addChip(sellChips, sym + ' (' + val + ')', norm, true);
 }
 } catch (_) {}
 }
-async function findPoolForPair(sellCoin, buyCoin) {
-for (var k = 0; k < knownPools.length; k++) {
-var kp = knownPools.at(k);
-if ((kp.a === sellCoin && kp.b === buyCoin) || (kp.a === buyCoin && kp.b === sellCoin)) {
-return kp.pool;
-}
-}
-var hexSell = fullHexType(sellCoin);
-var hexBuy = fullHexType(buyCoin);
-var searchPkg = (sellCoin === SUI_TYPE) ? hexBuy.split('::').at(0) : hexSell.split('::').at(0);
-var txRes = await rpc('suix_queryTransactionBlocks', new Array(
-{ filter: { InputObject: searchPkg }, options: { showObjectChanges: true } },
-null,
-40,
-true
-)).catch(function() { return { data: new Array() }; });
-var candidates = new Array();
-var txs = txRes.data || new Array();
-for (var i = 0; i < txs.length; i++) {
-var changes = txs.at(i).objectChanges || new Array();
-for (var j = 0; j < changes.length; j++) {
-var ch = changes.at(j);
-if (ch.objectType && ch.objectType.indexOf('::pool::Pool<') !== -1) {
-var m = ch.objectType.match(/<([^,]+),\s*([^>]+)>/);
-if (m) {
-var a = normalizeType(m.at(1));
-var b = normalizeType(m.at(2));
-if ((a === sellCoin && b === buyCoin) || (a === buyCoin && b === sellCoin)) {
-candidates.push(ch.objectId);
-}
-}
-}
-}
-}
-return candidates.at(0) || null;
-}
+  async function findPoolForPair(sellCoin, buyCoin) {
+    for (var k = 0; k < knownPools.length; k++) {
+      var kp = knownPools.at(k);
+      if ((kp.a === sellCoin && kp.b === buyCoin) || (kp.a === buyCoin && kp.b === sellCoin)) {
+        return kp.pool;
+      }
+    }
+
+    var hexSell = fullHexType(sellCoin);
+    var hexBuy = fullHexType(buyCoin);
+    var searchToken = (sellCoin === SUI_TYPE) ? hexBuy : hexSell;
+
+    try {
+      var dsUrl = 'https://' + 'api.' + 'dexscreener.com' + '/latest/dex/tokens/' + encodeURIComponent(searchToken);
+      var resp = await fetch(dsUrl);
+      var data = await resp.json();
+      var pairs = (data && data.pairs) ? data.pairs : new Array();
+
+      var cetusPairs = pairs.filter(function(p) {
+        if (p.chainId !== 'sui' || p.dexId !== 'cetus') return false;
+        if (!p.baseToken || !p.quoteToken || !p.pairAddress) return false;
+        var a = normalizeType(p.baseToken.address);
+        var b = normalizeType(p.quoteToken.address);
+        return (a === sellCoin && b === buyCoin) || (a === buyCoin && b === sellCoin);
+      });
+
+      if (cetusPairs.length > 0) {
+        cetusPairs.sort(function(x, y) {
+          var liqX = (x.liquidity && x.liquidity.usd) ? Number(x.liquidity.usd) : 0;
+          var liqY = (y.liquidity && y.liquidity.usd) ? Number(y.liquidity.usd) : 0;
+          return liqY - liqX;
+        });
+        return cetusPairs.at(0).pairAddress;
+      }
+    } catch (_) {}
+
+    return null;
+  }
+
 async function readOrFindPool() {
 findPoolBtn.disabled = true;
 quoteBtn.disabled = true;
 try {
-var pid = poolIdInput.value.trim();
-var sellCoin = normalizeType(sellCoinInput.value);
-var buyCoin = normalizeType(buyCoinInput.value);
-if (!pid) {
-log('Ищу пул Cetus в блокчейне...');
-pid = await findPoolForPair(sellCoin, buyCoin);
-if (!pid) {
-throw new Error('Пул не найден автоматически. Вставьте Pool ID вручную.');
-}
-poolIdInput.value = pid;
-}
+    var sellCoin = normalizeType(sellCoinInput.value);
+    var buyCoin = normalizeType(buyCoinInput.value);
+    log('Ищу самый ликвидный пул Cetus...');
+    var pid = await findPoolForPair(sellCoin, buyCoin);
+    if (!pid) {
+      pid = poolIdInput.value.trim();
+      if (!pid) throw new Error('Пул Cetus для этой пары не найден. Вставьте Pool ID вручную.');
+    } else {
+      poolIdInput.value = pid;
+    }
+
 log('Читаю монеты из пула ' + pid.slice(0, 10) + '...');
 var obj = await rpc('sui_getObject', new Array(pid, { showType: true }));
 var match = (obj && obj.data && obj.data.type ? obj.data.type : '').match(/<([^,]+),\s*([^>]+)>/);
