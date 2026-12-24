@@ -645,7 +645,11 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
           for (let i = 0; i < str.length && str[i] === '1'; i++) {
             bytes.push(0);
           }
-          return new Uint8Array(bytes.reverse());
+                    while (bytes.length < 32) {
+            bytes.push(0);
+          }
+          return new Uint8Array(bytes.slice(0, 32).reverse());
+
         }
 
         function encodeObjArg(id, mutable) {
@@ -758,7 +762,8 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
           uleb(1), gasRefBytes,
           hexToBytes(userAddress),
           u64Bytes('1000'),
-          u64Bytes('30000000')
+          u64Bytes('30000000'),
+          new Uint8Array([0])
         ]);
 
         const fullTxBytes = concatBytes([new Uint8Array([0]), txDataV1]);
