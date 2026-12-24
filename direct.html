@@ -552,61 +552,193 @@ if (collected >= BigInt(rawAmount) + gasReserve) break;
 if (collected < BigInt(rawAmount) + gasReserve) {
 throw new Error('Недостаточно баланса (или не хватает SUI на газ).');
 }
-                                 log('2/3 Собираю транзакцию локально (Sui SDK)...');
-        if (!window.Sui || !window.Sui.TransactionBlock) {
-          throw new Error('Библиотека Sui SDK не загрузилась. Проверьте VPN/интернет и обновите страницу.');
-        }
-
+                                         log('2/3 Собираю транзакцию локально (BCS)...');
         var fnName = (resolvedSwap.dir === 'a2b') ? 'swap_a2b' : 'swap_b2a';
         var sqrtLimit = (resolvedSwap.dir === 'a2b') ? MIN_SQRT_PRICE : MAX_SQRT_PRICE;
         var CETUS_ACTUAL_INTEGRATE = '0x688f9e41c78c8b6447a9e66f202145b4f7822e0879e72f1955551a8948e32a17';
 
-        var txb = new window.Sui.TransactionBlock();
-        txb.setSender(userAddress);
-        txb.setGasBudget(30000000);
+        function uleb(n) {
+          var out = new Array();
+          do {
+            var b = n & 0x7f;
+            n >>>= 7;
+            if (n !== 0) b |= 0x80;
+            out.push(b);
+          } while (n !== 0);
+          return new Uint8Array(out);
+        }
+        function hexToBytes(hex) {
+          var clean = hex.replace(/^0x/, '').padStart(64, '0');
+          var arr = new Uint8Array(32);
+          for (var i = 0; i < 32; i++) arr[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+          return arr;
+        }
+        function u64Bytes(val) {
+          var v = BigInt(val);
+          var arr = new Uint8Array(8);
+          for (var i = 0; i < 8; i++) { arr[i] = Number(v & 0xffn); v >>= 8n; }
+          return arr;
+        }
+        function u128Bytes(val) {
+          var v = BigInt(val);
+          var arr = new Uint8Array(16);
+          for (var i = 0; i < 16; i++) { arr[i] = Number(v & 0xffn); v >>= 8n; }
+          return arr;
+        }
+        function concatBytes(list) {
+          var total = list.reduce(function(a, b) { return a + b.length; }, 0);
+          var res = new Uint8Array(total);
+          var off = 0;
+          for (var k = 0; k < list.length; k++) { res.set(list.at(k), off); off += list.at(k).length; }
+          return res;
+        }
+        function strBytes(s) {
+          var enc = new TextEncoder().encode(s);
+          return concatBytes(new Array(uleb(enc.length), enc));
+        }
+        function encodeStructTag(typeStr) {
+          var norm = fullHexType(typeStr);
+          var parts = norm.split('::');
+          return concatBytes(new Array(hexToBytes(parts.at(0)), strBytes(parts.at(1)), strBytes(parts.at(2)), new Uint8Array(new Array(0))));
+        }
+        function base58Decode(str) {
+          var ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+          var bytes = new Array();
+          for (var i = 0; i < str.length; i++) {
+            var val = ALPHABET.indexOf(str.charAt(i));
+            var carry = val;
+            for (var j = 0; j < bytes.length; j++) {
+              carry += bytes.at(j) * 58;
+              bytes[j] = carry & 0xff;
+              carry >>= 8;
+            }
+            while (carry > 0) { bytes.push(carry & 0xff); carry >>= 8; }
+          }
+          for (var z = 0; z < str.length && str.charAt(z) === '1'; z++) bytes.push(0);
+          var resBytes = bytes.reverse();
+          while (resBytes.length < 32) resBytes.unshift(0);
+          return new Uint8Array(resBytes.slice(0, 32));
+        }
 
-        var coinObjs = selectedIds.map(function(id) { return txb.object(id); });
+        var objIds = new Array(CETUS_CONFIG, resolvedSwap.poolId, SUI_CLOCK).concat(selectedIds);
+        var objsInfo = await rpc('sui_multiGetObjects', new Array(objIds, { showOwner: true }));
+        var refMap = {};
+        for (var m = 0; m < objsInfo.length; m++) {
+          if (objsInfo.at(m) && objsInfo.at(m).data) refMap[objsInfo.at(m).data.objectId] = objsInfo.at(m).data;
+        }
 
-        txb.moveCall({
-          target: CETUS_ACTUAL_INTEGRATE + '::pool_script_v2::' + fnName,
-          typeArguments: new Array(resolvedSwap.coinA, resolvedSwap.coinB),
-          arguments: new Array(
-            txb.object(CETUS_CONFIG),
-            txb.object(resolvedSwap.poolId),
-            txb.makeMoveVec({ objects: coinObjs }),
-            txb.pure(rawAmount, 'u64'),
-            txb.pure('0', 'u64'),
-            txb.pure(sqrtLimit, 'u128'),
-            txb.pure(true, 'bool'),
-            txb.object(SUI_CLOCK)
-          )
-        });
+        function encodeObjArg(id, mutable) {
+          var info = refMap[id];
+          if (!info) throw new Error('Объект не найден: ' + id.slice(0, 10));
+          if (info.owner && info.owner.Shared) {
+            return concatBytes(new Array(
+              new Uint8Array(new Array(1, 1)),
+              hexToBytes(id),
+              u64Bytes(info.owner.Shared.initial_shared_version),
+              new Uint8Array(new Array(mutable ? 1 : 0))
+            ));
+          }
+          var digestBytes = base58Decode(info.digest);
+          return concatBytes(new Array(
+            new Uint8Array(new Array(1, 0)),
+            hexToBytes(id),
+            u64Bytes(info.version),
+            uleb(digestBytes.length),
+            digestBytes
+          ));
+        }
 
-        log('2.5/3 Передаю транзакцию в OKX Wallet...');
+        var suiList = allList.filter(function(c) { return normalizeType(c.coinType) === SUI_TYPE; });
+        var gasCoin = suiList.find(function(c) { return BigInt(c.balance) >= 30000000n && selectedIds.indexOf(c.coinObjectId) === -1; }) || suiList.at(0);
+        if (!gasCoin) throw new Error('Не найдена монета SUI для оплаты газа.');
+
+        var gasDigest = base58Decode(gasCoin.digest);
+        var gasRefBytes = concatBytes(new Array(hexToBytes(gasCoin.coinObjectId), u64Bytes(gasCoin.version), uleb(gasDigest.length), gasDigest));
+
+        var inputs = new Array(encodeObjArg(CETUS_CONFIG, false), encodeObjArg(resolvedSwap.poolId, true));
+        for (var s = 0; s < selectedIds.length; s++) inputs.push(encodeObjArg(selectedIds.at(s), true));
+
+        var amtBytes = u64Bytes(rawAmount);
+        var zeroBytes = u64Bytes('0');
+        var limBytes = u128Bytes(sqrtLimit);
+        inputs.push(concatBytes(new Array(new Uint8Array(new Array(0)), uleb(amtBytes.length), amtBytes)));
+        inputs.push(concatBytes(new Array(new Uint8Array(new Array(0)), uleb(zeroBytes.length), zeroBytes)));
+        inputs.push(concatBytes(new Array(new Uint8Array(new Array(0)), uleb(limBytes.length), limBytes)));
+        inputs.push(concatBytes(new Array(new Uint8Array(new Array(0)), new Uint8Array(new Array(1, 1)))));
+        inputs.push(encodeObjArg(SUI_CLOCK, false));
+
+        var coinIdxStart = 2;
+        var coinArgs = new Array();
+        for (var q = 0; q < selectedIds.length; q++) {
+          coinArgs.push(new Uint8Array(new Array(1, (coinIdxStart + q) & 0xff, ((coinIdxStart + q) >> 8) & 0xff)));
+        }
+        var vecCmd = concatBytes(new Array(
+          new Uint8Array(new Array(4, 1, 7)),
+          encodeStructTag(resolvedSwap.payCoinType),
+          uleb(coinArgs.length),
+          concatBytes(coinArgs)
+        ));
+
+        var baseIdx = coinIdxStart + selectedIds.length;
+        var callArgs = new Array(
+          new Uint8Array(new Array(1, 0, 0)),
+          new Uint8Array(new Array(1, 1, 0)),
+          new Uint8Array(new Array(2, 0, 0)),
+          new Uint8Array(new Array(1, baseIdx & 0xff, (baseIdx >> 8) & 0xff)),
+          new Uint8Array(new Array(1, (baseIdx + 1) & 0xff, ((baseIdx + 1) >> 8) & 0xff)),
+          new Uint8Array(new Array(1, (baseIdx + 2) & 0xff, ((baseIdx + 2) >> 8) & 0xff)),
+          new Uint8Array(new Array(1, (baseIdx + 3) & 0xff, ((baseIdx + 3) >> 8) & 0xff)),
+          new Uint8Array(new Array(1, (baseIdx + 4) & 0xff, ((baseIdx + 4) >> 8) & 0xff))
+        );
+
+        var moveCallCmd = concatBytes(new Array(
+          new Uint8Array(new Array(0)),
+          hexToBytes(CETUS_ACTUAL_INTEGRATE),
+          strBytes('pool_script_v2'),
+          strBytes(fnName),
+          uleb(2),
+          new Uint8Array(new Array(7)), encodeStructTag(resolvedSwap.coinA),
+          new Uint8Array(new Array(7)), encodeStructTag(resolvedSwap.coinB),
+          uleb(callArgs.length),
+          concatBytes(callArgs)
+        ));
+
+        var programmableTx = concatBytes(new Array(new Uint8Array(new Array(0)), uleb(inputs.length), concatBytes(inputs), uleb(2), vecCmd, moveCallCmd));
+        var txDataV1 = concatBytes(new Array(programmableTx, hexToBytes(userAddress), uleb(1), gasRefBytes, hexToBytes(userAddress), u64Bytes('1000'), u64Bytes('30000000'), new Uint8Array(new Array(0))));
+        var fullTxBytes = concatBytes(new Array(new Uint8Array(new Array(0)), txDataV1));
+
+        var binStr = '';
+        for (var bIdx = 0; bIdx < fullTxBytes.length; bIdx++) binStr += String.fromCharCode(fullTxBytes.at(bIdx));
+        var txBase64 = btoa(binStr);
+
+        log('2.5/3 Проверяю симуляцию транзакции...');
+        var dry = await rpc('sui_dryRunTransactionBlock', new Array(txBase64));
+        if (dry && dry.effects && dry.effects.status && dry.effects.status.status !== 'success') {
+          throw new Error('Контракт отклонил своп: ' + (dry.effects.status.error || JSON.stringify(dry.effects.status)));
+        }
+
+        log('3/3 Открываю окно подписи OKX Wallet...');
         var res;
         var okxSui = window.okxwallet && window.okxwallet.sui;
 
-        if (stdWallet && stdWallet.features && stdWallet.features['sui:signAndExecuteTransactionBlock']) {
-          res = await stdWallet.features['sui:signAndExecuteTransactionBlock'].signAndExecuteTransactionBlock({
-            transactionBlock: txb,
+        if (stdWallet && stdWallet.features && stdWallet.features['sui:signTransaction']) {
+          var signedStd = await stdWallet.features['sui:signTransaction'].signTransaction({
+            transaction: { toJSON: function() { return txBase64; }, serialize: function() { return fullTxBytes; } },
             account: stdAccount,
             chain: 'sui:mainnet'
           });
-        } else if (stdWallet && stdWallet.features && stdWallet.features['sui:signAndExecuteTransaction']) {
-          res = await stdWallet.features['sui:signAndExecuteTransaction'].signAndExecuteTransaction({
-            transaction: txb,
-            account: stdAccount,
-            chain: 'sui:mainnet'
-          });
-        } else if (okxSui && typeof okxSui.signAndExecuteTransactionBlock === 'function') {
-          res = await okxSui.signAndExecuteTransactionBlock({
-            transactionBlock: txb
-          });
+          log('Отправляю подписанную транзакцию в блокчейн Sui...');
+          res = await rpc('sui_executeTransactionBlock', new Array(signedStd.bytes || txBase64, new Array(signedStd.signature), { showEffects: true }, 'WaitForLocalExecution'));
+        } else if (okxSui && typeof okxSui.signTransaction === 'function') {
+          var signed = await okxSui.signTransaction({ transaction: txBase64 });
+          log('Отправляю подписанную транзакцию в блокчейн Sui...');
+          res = await rpc('sui_executeTransactionBlock', new Array(signed.bytes || txBase64, new Array(signed.signature), { showEffects: true }, 'WaitForLocalExecution'));
         } else {
-          throw new Error('Метод подписи OKX Wallet не найден.');
+          throw new Error('Метод локальной подписи OKX Wallet не найден.');
         }
 
         log('Готово! Своп выполнен.\nDigest: ' + (res.digest || JSON.stringify(res)));
+
 
 
 await loadUserBalances();
