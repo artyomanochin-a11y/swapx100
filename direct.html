@@ -458,6 +458,10 @@ addChip(sellChips, sym + ' (' + val + ')', norm, true);
           }
         }
       }
+    } catch (_) {}
+
+    return null;
+  }
 
 
 async function readOrFindPool() {
