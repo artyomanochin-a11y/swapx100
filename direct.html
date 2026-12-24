@@ -614,15 +614,25 @@ throw new Error('Недостаточно баланса (или не хвата
           return new Uint8Array(resBytes.slice(0, 32));
         }
 
-        var objIds = new Array(CETUS_CONFIG, resolvedSwap.poolId, SUI_CLOCK).concat(selectedIds);
-        var objsInfo = await Promise.all(objIds.map(function(id) {
-  return rpc('sui_getObject', new Array(id, { showOwner: true }));
-}));
-
-        var refMap = {};
-        for (var m = 0; m < objsInfo.length; m++) {
-          if (objsInfo.at(m) && objsInfo.at(m).data) refMap[objsInfo.at(m).data.objectId] = objsInfo.at(m).data;
+                var refMap = {};
+        refMap['0x0000000000000000000000000000000000000000000000000000000000000006'] = {
+          owner: { Shared: { initial_shared_version: '1' } }
+        };
+        for (var f = 0; f < filtered.length; f++) {
+          refMap[filtered.at(f).coinObjectId] = {
+            version: filtered.at(f).version,
+            digest: filtered.at(f).digest
+          };
         }
+
+        var sharedToFetch = new Array(CETUS_CONFIG, resolvedSwap.poolId);
+        for (var m = 0; m < sharedToFetch.length; m++) {
+          var sid = sharedToFetch.at(m);
+          var infoRes = await rpc('sui_getObject', new Array(sid, { showOwner: true }));
+          if (infoRes && infoRes.data) refMap[sid] = infoRes.data;
+          await new Promise(function(r) { setTimeout(r, 150); });
+        }
+
 
         function encodeObjArg(id, mutable) {
           var info = refMap[id];
