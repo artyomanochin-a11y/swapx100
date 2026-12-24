@@ -641,7 +641,24 @@ throw new Error('Недостаточно баланса (или не хвата
                                                  log('2/3 Собираю транзакцию локально (BCS)...');
         var fnName = (resolvedSwap.dir === 'a2b') ? 'swap_a2b' : 'swap_b2a';
         var sqrtLimit = (resolvedSwap.dir === 'a2b') ? MIN_SQRT_PRICE : MAX_SQRT_PRICE;
-        var CETUS_ACTUAL_INTEGRATE = '0x688f9e41c78c8b6447a9e66f202145b4f7822e0879e72f1955551a8948e32a17';
+                var CETUS_ACTUAL_INTEGRATE = '0x11451575c775a3e633437b827ecbc1eb51a5964b030c70f00433a9d38a602139';
+        try {
+          var qPkg2 = 'query($pool: SuiAddress!) {' +
+            ' object(address: $pool) {' +
+            ' previousTransaction { effects { events { nodes { sendingModule { package { address } name } } } } } } }';
+          var dPkg = await gql(qPkg2, { pool: resolvedSwap.poolId });
+          var pObj = dPkg && dPkg.object && dPkg.object.previousTransaction;
+          var evBox = pObj && pObj.effects && pObj.effects.events;
+          var evNodes = (evBox && evBox.nodes) || new Array();
+          for (var eIdx = 0; eIdx < evNodes.length; eIdx++) {
+            var sm = evNodes.at(eIdx).sendingModule;
+            if (sm && sm.name && sm.name.indexOf('pool_script') === 0 && sm.package && sm.package.address) {
+              CETUS_ACTUAL_INTEGRATE = sm.package.address;
+              break;
+            }
+          }
+        } catch (_) {}
+
 
         function uleb(n) {
           var out = new Array();
