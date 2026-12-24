@@ -425,13 +425,6 @@ addChip(sellChips, sym + ' (' + val + ')', norm, true);
 } catch (_) {}
 }
   async function findPoolForPair(sellCoin, buyCoin) {
-    for (var k = 0; k < knownPools.length; k++) {
-      var kp = knownPools.at(k);
-      if ((kp.a === sellCoin && kp.b === buyCoin) || (kp.a === buyCoin && kp.b === sellCoin)) {
-        return kp.pool;
-      }
-    }
-
     var hexSell = fullHexType(sellCoin);
     var hexBuy = fullHexType(buyCoin);
     var searchToken = (sellCoin === SUI_TYPE) ? hexBuy : hexSell;
@@ -450,18 +443,22 @@ addChip(sellChips, sym + ' (' + val + ')', norm, true);
         return (a === sellCoin && b === buyCoin) || (a === buyCoin && b === sellCoin);
       });
 
-      if (cetusPairs.length > 0) {
+            if (cetusPairs.length > 0) {
         cetusPairs.sort(function(x, y) {
           var liqX = (x.liquidity && x.liquidity.usd) ? Number(x.liquidity.usd) : 0;
           var liqY = (y.liquidity && y.liquidity.usd) ? Number(y.liquidity.usd) : 0;
           return liqY - liqX;
         });
-        return cetusPairs.at(0).pairAddress;
+        for (var idx = 0; idx < cetusPairs.length; idx++) {
+          var candId = cetusPairs.at(idx).pairAddress;
+          var checkObj = await rpc('sui_getObject', new Array(candId, { showType: true })).catch(function() { return null; });
+          var objType = (checkObj && checkObj.data && checkObj.data.type) ? checkObj.data.type : '';
+          if (objType.indexOf('0x1eabed72c53feb3805120a081dc15963c204dc8d091542592abaf7a35689b2fb::pool::Pool<') === 0) {
+            return candId;
+          }
+        }
       }
-    } catch (_) {}
 
-    return null;
-  }
 
 async function readOrFindPool() {
 findPoolBtn.disabled = true;
