@@ -305,7 +305,7 @@
 
       if (method === 'sui_dryRunTransactionBlock') {
         var d6 = await gql(
-          'mutation($tx: Base64!) { simulateTransaction(transaction: { bcs: { value: $tx } }) { error effects { status executionError { message } } } }',
+          'query($tx: Base64!) { simulateTransaction(transaction: { bcs: { value: $tx } }) { error effects { status executionError { message } } } }',
           { tx: params.at(0) }
         );
         var dr = d6 && d6.simulateTransaction;
