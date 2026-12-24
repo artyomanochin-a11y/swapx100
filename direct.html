@@ -644,36 +644,14 @@ throw new Error('Недостаточно баланса (или не хвата
                                         var CETUS_ACTUAL_INTEGRATE = '0x996c4d9480708fb8b92aa7acf819fb0497b5ec8e65ba06601cae2fb6db3312c3';
         var activeMod = 'pool_script';
         var isV2 = false;
-                try {
-          var qPkg2 = 'query($pool: SuiAddress!, $fn: String!) {' +
-            ' object(address: $pool) {' +
-            ' previousTransaction { effects { dependencies { address asMovePackage {' +
-            ' m2: module(name: "pool_script_v2") { name function(name: $fn) { parameters { repr } } }' +
-            ' m1: module(name: "pool_script") { name function(name: $fn) { parameters { repr } } }' +
-            ' } } } } } }';
-          var dPkg = await gql(qPkg2, { pool: resolvedSwap.poolId, fn: fnName });
-          var pObj = dPkg && dPkg.object && dPkg.object.previousTransaction;
-          var deps = (pObj && pObj.effects && pObj.effects.dependencies) || new Array();
-          for (var dIdx = 0; dIdx < deps.length; dIdx++) {
-            var dep = deps.at(dIdx);
-            var pkgObj = dep && dep.asMovePackage;
-            var modFound = (pkgObj && pkgObj.m2) || (pkgObj && pkgObj.m1);
-            if (modFound && modFound.function) {
-              CETUS_ACTUAL_INTEGRATE = dep.address;
-              activeMod = modFound.name;
-              var pList = (modFound.function.parameters || new Array()).map(function(x) { return x.repr; });
-              throw new Error('Сигнатура ' + activeMod + '::' + fnName + ' (' + pList.length + '):\n' + pList.join('\n'));
-            }
-          }
-        } catch (errSig) {
-          if (errSig && errSig.message && errSig.message.indexOf('Сигнатура') === 0) throw errSig;
-        }
-
-
-
-
-
-
+                        var qPkg2 = 'query($pool: SuiAddress!, $defPkg: SuiAddress!, $fn: String!) {' +
+          ' defObj: object(address: $defPkg) { asMovePackage { module(name: "pool_script") { function(name: $fn) { parameters { repr } } } } }' +
+          ' poolObj: object(address: $pool) { previousTransaction { effects { dependencies { address } } } }' +
+          ' }';
+        var dPkg = await gql(qPkg2, { pool: resolvedSwap.poolId, defPkg: CETUS_ACTUAL_INTEGRATE, fn: fnName });
+        var defParams = (dPkg && dPkg.defObj && dPkg.defObj.asMovePackage && dPkg.defObj.asMovePackage.module && dPkg.defObj.asMovePackage.module.function && dPkg.defObj.asMovePackage.module.function.parameters) || new Array();
+        var depAddrs = ((dPkg && dPkg.poolObj && dPkg.poolObj.previousTransaction && dPkg.poolObj.previousTransaction.effects && dPkg.poolObj.previousTransaction.effects.dependencies) || new Array()).map(function(d) { return d.address; });
+        throw new Error('Параметры 0x996c (' + defParams.length + '):\n' + defParams.map(function(p) { return p.repr; }).join('\n') + '\n\nЗависимости пула:\n' + depAddrs.join('\n'));
         function uleb(n) {
           var out = new Array();
           do {
