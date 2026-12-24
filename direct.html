@@ -832,14 +832,13 @@ throw new Error('Недостаточно баланса (или не хвата
         var res;
         var okxSui = window.okxwallet && window.okxwallet.sui;
 
-                        async function executeTxGraphQL(txBytesBase64, signatureBase64) {
+                            async function executeTxGraphQL(txBytesBase64, signatureBase64) {
       var gqlUrl = 'https://' + 'graphql.mainnet.sui.io/graphql';
       var response = await fetch(gqlUrl, {
         method: 'POST',
-
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          query: 'mutation ($txBytes: Base64!, $signatures: [Base64!]!) { executeTransaction(transactionDataBcs: $txBytes, signatures: $signatures) { errors effects { status transaction { digest } } } }',
+          query: 'mutation ($txBytes: Base64!, $signatures: [Base64!]!) { executeTransaction(transactionDataBcs: $txBytes, signatures: $signatures) { effects { status transaction { digest } } } }',
           variables: {
             txBytes: txBytesBase64,
             signatures: new Array(signatureBase64)
@@ -848,12 +847,11 @@ throw new Error('Недостаточно баланса (или не хвата
       });
       var json = await response.json();
       if (json.errors) throw new Error(json.errors[0].message);
-      var resData = json.data.executeTransaction;
-      if (resData.errors && resData.errors.length) throw new Error(resData.errors.join(', '));
-      var eff = resData.effects;
+      var eff = json.data.executeTransaction.effects;
       if (eff.status !== 'SUCCESS') throw new Error('Статус транзакции: ' + eff.status);
       return { digest: eff.transaction.digest };
     }
+
 
 
     if (stdWallet && stdWallet.features && stdWallet.features['sui:signTransaction']) {
