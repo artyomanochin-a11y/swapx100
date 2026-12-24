@@ -255,17 +255,17 @@
         return (d3 && d3.coinMetadata) || { decimals: 9 };
       }
 
-            if (method === 'suix_getAllCoins') {
+                  if (method === 'suix_getAllCoins') {
         var d4 = await gql(
-          'query($addr: SuiAddress!) { address(address: $addr) { objects(first: 50, filter: { type: "0x2::coin::Coin" }) { nodes { address version digest asMoveObject { contents { type { repr } json } } } } } }',
+          'query($addr: SuiAddress!) { address(address: $addr) { objects(first: 50, filter: { type: "0x2::coin::Coin" }) { nodes { address version digest contents { type { repr } json } } } } }',
           { addr: params.at(0) }
         );
         var cNodes = (d4 && d4.address && d4.address.objects && d4.address.objects.nodes) || new Array();
         return {
           data: cNodes.map(function(c) {
-            var fullT = (c.asMoveObject && c.asMoveObject.contents && c.asMoveObject.contents.type && c.asMoveObject.contents.type.repr) || '';
+            var fullT = (c.contents && c.contents.type && c.contents.type.repr) || '';
             var inner = fullT.replace(/^0x0*2::coin::Coin<(.+)>$/, '$1');
-            var jData = (c.asMoveObject && c.asMoveObject.contents && c.asMoveObject.contents.json) || {};
+            var jData = (c.contents && c.contents.json) || {};
             return {
               coinObjectId: c.address,
               version: String(c.version),
@@ -276,6 +276,7 @@
           })
         };
       }
+
 
       if (method === 'sui_getObject') {
         var d5 = await gql(
@@ -478,7 +479,7 @@ throw new Error('Указанный объект не является пуло�
 }
 var cA = normalizeType(match.at(1));
 var cB = normalizeType(match.at(2));
-if (sellCoin === cB) {
+if (sellCoin === cB || buyCoin === cA) {
 sellCoinInput.value = cB;
 buyCoinInput.value = cA;
 } else {
