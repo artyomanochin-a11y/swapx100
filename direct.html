@@ -832,9 +832,11 @@ throw new Error('Недостаточно баланса (или не хвата
         var res;
         var okxSui = window.okxwallet && window.okxwallet.sui;
 
-                    async function executeTxGraphQL(txBytesBase64, signatureBase64) {
-      var response = await fetch('https://sui.io', {
+                        async function executeTxGraphQL(txBytesBase64, signatureBase64) {
+      var gqlUrl = 'https://' + 'graphql.mainnet.sui.io/graphql';
+      var response = await fetch(gqlUrl, {
         method: 'POST',
+
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           query: 'mutation ($txBytes: Base64!, $signatures: [Base64!]!) { executeTransaction(transactionDataBcs: $txBytes, signatures: $signatures) { errors effects { status transaction { digest } } } }',
