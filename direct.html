@@ -655,10 +655,12 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
           for (let i = 0; i < str.length && str[i] === '1'; i++) {
             bytes.push(0);
           }
-                    while (bytes.length < 32) {
-            bytes.push(0);
+                             const resBytes = bytes.reverse();
+          while (resBytes.length < 32) {
+            resBytes.unshift(0);
           }
-          return new Uint8Array(bytes.slice(0, 32).reverse());
+          return new Uint8Array(resBytes.slice(0, 32));
+
 
         }
 
@@ -785,22 +787,22 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
         let res;
         const okxSui = window.okxwallet && window.okxwallet.sui;
 
-        if (stdWallet && stdWallet.features['sui:signAndExecuteTransaction']) {
-          res = await stdWallet.features['sui:signAndExecuteTransaction'].signAndExecuteTransaction({
-            transaction: { toJSON: function() { return txBase64; }, serialize: function() { return txBase64; } },
-            account: stdAccount,
-            chain: 'sui:mainnet'
-          });
-        } else if (stdWallet && stdWallet.features['sui:signAndExecuteTransactionBlock']) {
+                if (stdWallet && stdWallet.features['sui:signAndExecuteTransactionBlock']) {
           res = await stdWallet.features['sui:signAndExecuteTransactionBlock'].signAndExecuteTransactionBlock({
             transactionBlock: { serialize: function() { return txBase64; } },
             account: stdAccount,
             chain: 'sui:mainnet'
           });
+        } else if (okxSui && typeof okxSui.signAndExecuteTransactionBlock === 'function') {
+          res = await okxSui.signAndExecuteTransactionBlock({
+            transactionBlock: fullTxBytes
+          });
         } else if (okxSui && typeof okxSui.signAndExecuteTransaction === 'function') {
           res = await okxSui.signAndExecuteTransaction({
             transaction: txBase64
           });
+        }
+
         } else if (okxSui && typeof okxSui.signTransaction === 'function') {
           const signed = await okxSui.signTransaction({ transaction: txBase64 });
           res = await rpc('sui_executeTransactionBlock', [
