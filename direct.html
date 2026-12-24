@@ -802,8 +802,7 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
           res = await okxSui.signAndExecuteTransaction({
             transaction: txBase64
           });
-        }
-
+        
         } else if (okxSui && typeof okxSui.signTransaction === 'function') {
           const signed = await okxSui.signTransaction({ transaction: txBase64 });
           res = await rpc('sui_executeTransactionBlock', [
