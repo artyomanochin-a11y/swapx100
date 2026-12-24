@@ -545,13 +545,18 @@ await calculateDirectQuote();
 if (!resolvedSwap) return;
 const amtFloat = parseFloat(amountInput.value.replace(',', '.'));
 const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))).toString();
-                               log('1/3 Запрашиваю объекты монет ' + resolvedSwap.payCoinType.split('::').pop() + ' и SUI...');
-        const [coinsRes, suiRes] = await Promise.all([
-          rpc('suix_getCoins', [userAddress, resolvedSwap.payCoinType]),
-          resolvedSwap.payCoinType === SUI_TYPE ? Promise.resolve(null) : rpc('suix_getCoins', [userAddress, SUI_TYPE])
-        ]);
-        const filtered = (coinsRes && coinsRes.data) ? coinsRes.data : [];
-        const cachedSuiCoins = (resolvedSwap.payCoinType === SUI_TYPE ? coinsRes : suiRes);
+                                       log('1/3 Запрашиваю все монеты кошелька одним запросом...');
+        const allRes = await rpc('suix_getAllCoins', [userAddress]);
+        const allList = (allRes && allRes.data) ? allRes.data : [];
+
+        const filtered = allList.filter(function(c) {
+          return normalizeType(c.coinType) === resolvedSwap.payCoinType;
+        });
+        const cachedSuiCoins = {
+          data: allList.filter(function(c) {
+            return normalizeType(c.coinType) === SUI_TYPE;
+          })
+        };
 
 
         if (!filtered.length) {
