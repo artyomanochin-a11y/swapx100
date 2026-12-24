@@ -787,12 +787,13 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
         let res;
         const okxSui = window.okxwallet && window.okxwallet.sui;
 
-                if (stdWallet && stdWallet.features['sui:signAndExecuteTransactionBlock']) {
+      
+                    if (stdWallet && stdWallet.features['sui:signAndExecuteTransactionBlock']) {
           res = await stdWallet.features['sui:signAndExecuteTransactionBlock'].signAndExecuteTransactionBlock({
-            transactionBlock: { serialize: function() { return txBase64; } },
+            transactionBlock: { serialize: function() { return fullTxBytes; } },
             account: stdAccount,
             chain: 'sui:mainnet'
-          });
+         
         } else if (okxSui && typeof okxSui.signAndExecuteTransactionBlock === 'function') {
           res = await okxSui.signAndExecuteTransactionBlock({
             transactionBlock: fullTxBytes
