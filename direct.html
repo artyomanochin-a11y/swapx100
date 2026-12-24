@@ -545,53 +545,62 @@ if (collected >= BigInt(rawAmount) + gasReserve) break;
 if (collected < BigInt(rawAmount) + gasReserve) {
 throw new Error('Недостаточно баланса (или не хватает SUI на газ).');
 }
-log('2/3 Собираю транзакцию через официальный SDK Sui...');
-var sdkUrl = 'https://' + 'esm.sh/' + '@mysten/sui@1.14.0/transactions';
-var suiMod = await import(sdkUrl);
-var Transaction = suiMod.Transaction;
-var tx = new Transaction();
-tx.setSender(userAddress);
-tx.setGasBudget(30000000);
-var fnName = (resolvedSwap.dir === 'a2b') ? 'swap_a2b' : 'swap_b2a';
-var sqrtLimit = (resolvedSwap.dir === 'a2b') ? MIN_SQRT_PRICE : MAX_SQRT_PRICE;
-var coinObjs = selectedIds.map(function(id) { return tx.object(id); });
-tx.moveCall({
-target: CETUS_INTEGRATE + '::pool_script_v2::' + fnName,
-typeArguments: new Array(resolvedSwap.coinA, resolvedSwap.coinB),
-arguments: new Array(
-tx.object(CETUS_CONFIG),
-tx.object(resolvedSwap.poolId),
-tx.makeMoveVec({ elements: coinObjs }),
-tx.pure.u64(rawAmount),
-tx.pure.u64('0'),
-tx.pure.u128(sqrtLimit),
-tx.pure.bool(true),
-tx.object(SUI_CLOCK)
-)
-});
-log('3/3 Передаю транзакцию в OKX Wallet...');
-var res;
-var okxSui = window.okxwallet && window.okxwallet.sui;
-if (stdWallet && stdWallet.features && stdWallet.features['sui:signAndExecuteTransaction']) {
-res = await stdWallet.features['sui:signAndExecuteTransaction'].signAndExecuteTransaction({
-transaction: tx,
-account: stdAccount,
-chain: 'sui:mainnet'
-});
-} else if (stdWallet && stdWallet.features && stdWallet.features['sui:signAndExecuteTransactionBlock']) {
-res = await stdWallet.features['sui:signAndExecuteTransactionBlock'].signAndExecuteTransactionBlock({
-transactionBlock: tx,
-account: stdAccount,
-chain: 'sui:mainnet'
-});
-} else if (okxSui && typeof okxSui.signAndExecuteTransactionBlock === 'function') {
-res = await okxSui.signAndExecuteTransactionBlock({
-transactionBlock: tx
-});
-} else {
-throw new Error('Метод подписи OKX Wallet не найден.');
-}
-log('Готово! Своп выполнен.\nDigest: ' + (res.digest || JSON.stringify(res)));
+        log('2/3 Собираю транзакцию через RPC Sui...');
+        var fnName = (resolvedSwap.dir === 'a2b') ? 'swap_a2b' : 'swap_b2a';
+        var sqrtLimit = (resolvedSwap.dir === 'a2b') ? MIN_SQRT_PRICE : MAX_SQRT_PRICE;
+
+        var txData = await rpc('unsafe_moveCall', new Array(
+          userAddress,
+          CETUS_INTEGRATE,
+          'pool_script_v2',
+          fnName,
+          new Array(resolvedSwap.coinA, resolvedSwap.coinB),
+          new Array(
+            CETUS_CONFIG,
+            resolvedSwap.poolId,
+            selectedIds,
+            rawAmount,
+            '0',
+            sqrtLimit,
+            true,
+            SUI_CLOCK
+          ),
+          null,
+          '30000000'
+        ));
+
+        if (!txData || !txData.txBytes) {
+          throw new Error('RPC не вернул байты транзакции.');
+        }
+
+        log('3/3 Открываю окно подписи OKX Wallet...');
+        var res;
+        var okxSui = window.okxwallet && window.okxwallet.sui;
+
+        if (stdWallet && stdWallet.features && stdWallet.features['sui:signAndExecuteTransactionBlock']) {
+          res = await stdWallet.features['sui:signAndExecuteTransactionBlock'].signAndExecuteTransactionBlock({
+            transactionBlock: { serialize: function() { return txData.txBytes; } },
+            account: stdAccount,
+            chain: 'sui:mainnet'
+          });
+        } else if (okxSui && typeof okxSui.signAndExecuteTransaction === 'function') {
+          res = await okxSui.signAndExecuteTransaction({
+            transaction: txData.txBytes
+          });
+        } else if (okxSui && typeof okxSui.signTransaction === 'function') {
+          var signed = await okxSui.signTransaction({ transaction: txData.txBytes });
+          res = await rpc('sui_executeTransactionBlock', new Array(
+            signed.bytes || txData.txBytes,
+            new Array(signed.signature),
+            { showEffects: true },
+            'WaitForLocalExecution'
+          ));
+        } else {
+          throw new Error('Метод подписи OKX Wallet не найден.');
+        }
+
+        log('Готово! Своп выполнен.\nDigest: ' + (res.digest || JSON.stringify(res)));
+
 await loadUserBalances();
 await calculateDirectQuote();
 } catch (e) {
