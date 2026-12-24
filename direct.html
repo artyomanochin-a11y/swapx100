@@ -545,53 +545,38 @@ if (collected >= BigInt(rawAmount) + gasReserve) break;
 if (collected < BigInt(rawAmount) + gasReserve) {
 throw new Error('Недостаточно баланса (или не хватает SUI на газ).');
 }
-                        log('2/3 Собираю транзакцию напрямую в контракте Cetus...');
-        var fnName = (resolvedSwap.dir === 'a2b') ? 'swap_a2b' : 'swap_b2a';
-        var sqrtLimit = (resolvedSwap.dir === 'a2b') ? MIN_SQRT_PRICE : MAX_SQRT_PRICE;
+                          log('2/3 Собираю транзакцию в контракте Cetus...');
+        var CETUS_ACTUAL_INTEGRATE = '0x688f9e41c78c8b6447a9e66f202145b4f7822e0879e72f1955551a8948e32a17';
+        var txData = await rpc('unsafe_moveCall', new Array(
+          userAddress,
+          CETUS_ACTUAL_INTEGRATE,
+          'pool_script_v2',
+          fnName,
+          new Array(resolvedSwap.coinA, resolvedSwap.coinB),
+          new Array(
+            CETUS_CONFIG,
+            resolvedSwap.poolId,
+            selectedIds,
+            rawAmount,
+            '0',
+            sqrtLimit,
+            true,
+            SUI_CLOCK
+          ),
+          null,
+          '30000000'
+        ));
 
-                        log('2/3 Подбираю актуальный пакет Cetus...');
-        var integratePkgs = new Array(
-          { pkg: '0x688f9e41c78c8b6447a9e66f202145b4f7822e0879e72f1955551a8948e32a17', mod: 'pool_script_v2', v2: true },
-          { pkg: '0x11451575c775a3e633437b827ecbc1eb51a5964b030c70f00433a9d38a602139', mod: 'pool_script_v2', v2: true },
-          { pkg: '0x3a5aa90ffa33d09100d7b6941ea1c0ffe6ab66e77062ddd26320c1b073aabb10', mod: 'pool_script_v2', v2: true },
-          { pkg: '0x194127e7e0d413202255966a3531470c7031b538397a0351f497c100f06a9975', mod: 'pool_script_v2', v2: true },
-          { pkg: '0x996c4d9480708fb8b92aa7acf819fb0497b5ec8e65ba06601cae2fb6db3312c3', mod: 'pool_script', v2: false }
-        );
+        if (!txData || !txData.txBytes) {
+          throw new Error('Узел не вернул байты транзакции.');
+        }
 
-                var pkgErrors = new Array();
-        var pkgTests = integratePkgs.map(async function(cand) {
-          try {
-            var paramsArr = cand.v2
-              ? new Array(CETUS_CONFIG, resolvedSwap.poolId, selectedIds, rawAmount, '0', sqrtLimit, true, SUI_CLOCK)
-              : new Array(CETUS_CONFIG, resolvedSwap.poolId, selectedIds, true, rawAmount, '0', sqrtLimit, SUI_CLOCK);
-
-            var tryTx = await rpc('unsafe_moveCall', new Array(
-              userAddress,
-              cand.pkg,
-              cand.mod,
-              fnName,
-              new Array(resolvedSwap.coinA, resolvedSwap.coinB),
-              paramsArr,
-              null,
-              '30000000'
-            ));
-            if (!tryTx || !tryTx.txBytes) throw new Error('empty txBytes');
-
-            var dry = await rpc('sui_dryRunTransactionBlock', new Array(tryTx.txBytes));
-            if (dry && dry.effects && dry.effects.status && dry.effects.status.status === 'success') {
-              return tryTx;
-            }
-            var errText = (dry && dry.effects && dry.effects.status && dry.effects.status.error) || 'abort';
-            throw new Error(errText);
-          } catch (e) {
-            pkgErrors.push(cand.pkg.slice(0, 8) + ': ' + (e.message || e));
-            throw e;
-          }
-        });
-
-        var txData = await Promise.any(pkgTests).catch(function() {
-          throw new Error('Контракты Cetus отклонили запрос:\n' + pkgErrors.join('\n'));
-        });
+        log('2.5/3 Проверяю симуляцию...');
+        var dry = await rpc('sui_dryRunTransactionBlock', new Array(txData.txBytes));
+        if (dry && dry.effects && dry.effects.status && dry.effects.status.status !== 'success') {
+          throw new Error('Контракт отклонил: ' + (dry.effects.status.error || JSON.stringify(dry.effects.status)));
+        }
+      
 
 
   
