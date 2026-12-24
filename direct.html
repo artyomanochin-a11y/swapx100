@@ -575,7 +575,13 @@ throw new Error('Недостаточно баланса (или не хвата
           throw new Error('RPC не вернул байты транзакции.');
         }
 
-                        log('3/3 Открываю окно подписи OKX Wallet...');
+                 log('2.5/3 Проверяю симуляцию в сети Sui...');
+        var dry = await rpc('sui_dryRunTransactionBlock', new Array(txData.txBytes));
+        if (dry && dry.effects && dry.effects.status && dry.effects.status.status !== 'success') {
+          throw new Error('Контракт отклонил своп: ' + (dry.effects.status.error || JSON.stringify(dry.effects.status)));
+        }
+  
+                 log('3/3 Открываю окно подписи OKX Wallet...');
         var res;
         var okxSui = window.okxwallet && window.okxwallet.sui;
         var txObj = {
