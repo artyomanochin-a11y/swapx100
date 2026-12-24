@@ -546,7 +546,9 @@ if (collected < BigInt(rawAmount) + gasReserve) {
 throw new Error('Недостаточно баланса (или не хватает SUI на газ).');
 }
                           log('2/3 Собираю транзакцию в контракте Cetus...');
-        var CETUS_ACTUAL_INTEGRATE = '0x688f9e41c78c8b6447a9e66f202145b4f7822e0879e72f1955551a8948e32a17';
+               var fnName = (resolvedSwap.dir === 'a2b') ? 'swap_a2b' : 'swap_b2a';
+        var sqrtLimit = (resolvedSwap.dir === 'a2b') ? MIN_SQRT_PRICE : MAX_SQRT_PRICE;
+  var CETUS_ACTUAL_INTEGRATE = '0x688f9e41c78c8b6447a9e66f202145b4f7822e0879e72f1955551a8948e32a17';
         var txData = await rpc('unsafe_moveCall', new Array(
           userAddress,
           CETUS_ACTUAL_INTEGRATE,
