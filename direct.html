@@ -544,30 +544,57 @@ if (collected >= BigInt(rawAmount) + gasReserve) break;
 if (collected < BigInt(rawAmount) + gasReserve) {
 throw new Error('Недостаточно баланса (или не хватает SUI на газ).');
 }
-        log('2/3 Собираю транзакцию через RPC Sui...');
+                log('2/3 Ищу актуальный контракт Cetus в последних транзакциях пула...');
         var fnName = (resolvedSwap.dir === 'a2b') ? 'swap_a2b' : 'swap_b2a';
         var sqrtLimit = (resolvedSwap.dir === 'a2b') ? MIN_SQRT_PRICE : MAX_SQRT_PRICE;
 
-                var txData = await rpc('unsafe_moveCall', new Array(
-          userAddress,
-          CETUS_INTEGRATE,
-          'pool_script',
-          fnName,
+        var activePkg = CETUS_INTEGRATE;
+        var activeMod = 'pool_script';
+        var isV2Order = false;
 
+        try {
+          var hist = await rpc('suix_queryTransactionBlocks', new Array(
+            { filter: { InputObject: resolvedSwap.poolId }, options: { showInput: true, showEffects: true } },
+            null,
+            10,
+            true
+          ));
+          var hList = (hist && hist.data) ? hist.data : new Array();
+          for (var h = 0; h < hList.length; h++) {
+            var item = hList.at(h);
+            var okStatus = item.effects && item.effects.status && item.effects.status.status === 'success';
+            if (!okStatus) continue;
+            var txs = (item.transaction && item.transaction.data && item.transaction.data.transaction && item.transaction.data.transaction.transactions) || new Array();
+            for (var c = 0; c < txs.length; c++) {
+              var mc = txs.at(c).MoveCall;
+              if (mc && mc.function && (mc.function === 'swap_a2b' || mc.function === 'swap_b2a') && mc.module && mc.module.indexOf('pool_script') === 0) {
+                activePkg = mc.package;
+                activeMod = mc.module;
+                isV2Order = (mc.module === 'pool_script_v2');
+                break;
+              }
+            }
+            if (activePkg !== CETUS_INTEGRATE || activeMod !== 'pool_script') break;
+          }
+        } catch (_) {}
+
+        log('2.5/3 Вызываю ' + activePkg.slice(0, 8) + '...::' + activeMod + '::' + fnName);
+
+        var callParams = isV2Order
+          ? new Array(CETUS_CONFIG, resolvedSwap.poolId, selectedIds, rawAmount, '0', sqrtLimit, true, SUI_CLOCK)
+          : new Array(CETUS_CONFIG, resolvedSwap.poolId, selectedIds, true, rawAmount, '0', sqrtLimit, SUI_CLOCK);
+
+        var txData = await rpc('unsafe_moveCall', new Array(
+          userAddress,
+          activePkg,
+          activeMod,
+          fnName,
           new Array(resolvedSwap.coinA, resolvedSwap.coinB),
-          new Array(
-            CETUS_CONFIG,
-            resolvedSwap.poolId,
-            selectedIds,
-            rawAmount,
-            '0',
-            sqrtLimit,
-            true,
-            SUI_CLOCK
-          ),
+          callParams,
           null,
           '30000000'
         ));
+
 
         if (!txData || !txData.txBytes) {
           throw new Error('RPC не вернул байты транзакции.');
