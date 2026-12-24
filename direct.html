@@ -589,6 +589,9 @@ throw new Error('Недостаточно баланса (или не хвата
           }
         });
 
+        var txData = await Promise.any(pkgTests).catch(function() {
+          throw new Error('Контракты Cetus отклонили запрос:\n' + pkgErrors.join('\n'));
+        });
 
 
   
