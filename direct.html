@@ -303,14 +303,15 @@
         };
       }
 
-      if (method === 'sui_dryRunTransactionBlock') {
-        var d6 = await gql(
-          'query($tx: Base64!) { simulateTransaction(transaction: { bcs: { value: $tx } }) { error effects { status executionError { message } } } }',
-          { tx: params.at(0) }
-        );
+            if (method === 'sui_dryRunTransactionBlock') {
+        var q6 = 'query($tx: Base64!) {' +
+          ' simulateTransaction(transaction: { bcs: { value: $tx } }) {' +
+          ' effects { status executionError { message } } } }';
+        var d6 = await gql(q6, { tx: params.at(0) });
         var dr = d6 && d6.simulateTransaction;
-        var isOk = dr && !dr.error && dr.effects && dr.effects.status === 'SUCCESS';
-        var errMsg = (dr && (dr.error || (dr.effects && dr.effects.executionError && dr.effects.executionError.message))) || '';
+        var ef = dr && dr.effects;
+        var isOk = ef && ef.status === 'SUCCESS';
+        var errMsg = (ef && ef.executionError && ef.executionError.message) || '';
         return {
           effects: {
             status: {
@@ -320,6 +321,7 @@
           }
         };
       }
+
 
       if (method === 'sui_executeTransactionBlock') {
         var d7 = await gql(
