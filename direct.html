@@ -623,33 +623,7 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
         swapBtn.disabled = false;
       }
     };
-
-
-        log('3/3 Открываю окно подписи OKX Wallet...');
-
-let res;
-if (stdWallet?.features['sui:signAndExecuteTransactionBlock']) {
-res = await stdWallet.features['sui:signAndExecuteTransactionBlock'].signAndExecuteTransactionBlock({
-transactionBlock: { serialize: function() { return txData.txBytes; } },
-account: stdAccount,
-chain: 'sui:mainnet'
-});
-} else if (window.okxwallet?.sui) {
-res = await window.okxwallet.sui.signAndExecuteTransactionBlock({
-transactionBlock: txData.txBytes
-});
-} else {
-throw new Error('OKX Wallet не вернул метод подписи.');
-}
-log('Своп выполнен напрямую через контракт!\nDigest: ' + res.digest);
-await loadUserBalances();
-await calculateDirectQuote();
-} catch (e) {
-log('Ошибка контракта:\n' + (e.message || JSON.stringify(e)));
-} finally {
-swapBtn.disabled = false;
-}
-};
-      </script>
+    
+</script>
 </body>
 </html>
