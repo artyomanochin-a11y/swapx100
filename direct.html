@@ -139,13 +139,12 @@
       if (el) el.textContent = 'Ошибка JS (строка ' + line + '): ' + msg;
     };
 
-    var RPCS = new Array(
+        var RPCS = new Array(
+      'https://' + 'mainnet.' + 'suiet.app',
       'https://' + 'fullnode.' + 'mainnet.' + 'sui.io',
-      'https://' + 'sui-mainnet-endpoint.' + 'blockvision.org',
-      'https://' + 'sui-rpc.' + 'publicnode.com',
-      'https://' + 'sui-mainnet.' + 'nodeinfra.com',
-      'https://' + 'mainnet.' + 'suiet.app'
+      'https://' + 'sui-mainnet-endpoint.' + 'blockvision.org'
     );
+
 
     var CETUS_INTEGRATE = '0x996c4d9480708fb8b92aa7acf819fb0497b5ec8e65ba06601cae2fb6db3312c3';
     var CETUS_CONFIG = '0xdaa46292632c3c4d8f31f23ea0f9b36a28ff3677e9684980e4438403a67a3d8f';
@@ -549,11 +548,12 @@ throw new Error('Недостаточно баланса (или не хвата
         var fnName = (resolvedSwap.dir === 'a2b') ? 'swap_a2b' : 'swap_b2a';
         var sqrtLimit = (resolvedSwap.dir === 'a2b') ? MIN_SQRT_PRICE : MAX_SQRT_PRICE;
 
-        var txData = await rpc('unsafe_moveCall', new Array(
+                var txData = await rpc('unsafe_moveCall', new Array(
           userAddress,
           CETUS_INTEGRATE,
-          'pool_script_v2',
+          'pool_script',
           fnName,
+
           new Array(resolvedSwap.coinA, resolvedSwap.coinB),
           new Array(
             CETUS_CONFIG,
