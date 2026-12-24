@@ -770,7 +770,7 @@ throw new Error('Недостаточно баланса (или не хвата
           coinArgs.push(Uint8Array.of(1, (coinIdxStart + q) & 0xff, ((coinIdxStart + q) >> 8) & 0xff));
         }
                 var vecCmd = concatBytes(new Array(
-          Uint8Array.of(4, 0),
+          Uint8Array.of(5, 0),
           uleb(coinArgs.length),
           concatBytes(coinArgs)
         ));
