@@ -615,7 +615,10 @@ throw new Error('Недостаточно баланса (или не хвата
         }
 
         var objIds = new Array(CETUS_CONFIG, resolvedSwap.poolId, SUI_CLOCK).concat(selectedIds);
-        var objsInfo = await rpc('sui_multiGetObjects', new Array(objIds, { showOwner: true }));
+        var objsInfo = await Promise.all(objIds.map(function(id) {
+  return rpc('sui_getObject', new Array(id, { showOwner: true }));
+}));
+
         var refMap = {};
         for (var m = 0; m < objsInfo.length; m++) {
           if (objsInfo.at(m) && objsInfo.at(m).data) refMap[objsInfo.at(m).data.objectId] = objsInfo.at(m).data;
