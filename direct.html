@@ -227,22 +227,7 @@
       if (typeof e.detail === 'function') e.detail({ register: reg });
     });
     window.dispatchEvent(new CustomEvent('wallet-standard:app-ready', { detail: { register: reg } }));
-
-    async function rpc(method, params) {
-      const calls = RPCS.map(async function(url) {
-        const r = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: method, params: params })
-        });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        const j = await r.json();
-        if (j.error) throw new Error(j.error.message);
-        return j.result;
-      });
-      return Promise.any(calls);
-    }
-
+    
     function normalizeType(t) {
       return t.trim().replace(/^0x0+2::sui::SUI$/, SUI_TYPE);
     }
