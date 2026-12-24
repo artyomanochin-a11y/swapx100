@@ -615,28 +615,50 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
           return concatBytes([hexToBytes(parts[0]), strBytes(parts[1]), strBytes(parts[2]), new Uint8Array([0])]);
         }
 
-        // Получаем свежие version и digest для объектов пула, конфига, часов и монет
+                log('2.1/3 Запрашиваю версии объектов пула...');
         const objIds = [CETUS_CONFIG, resolvedSwap.poolId, SUI_CLOCK].concat(selectedIds);
         const objsInfo = await rpc('sui_multiGetObjects', [objIds, { showOwner: true }]);
         const refMap = {};
-        for (const item of objsInfo) {
+        for (const item of (objsInfo || [])) {
           if (item && item.data) {
             refMap[item.data.objectId] = item.data;
           }
         }
 
+        function base58Decode(str) {
+          const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+          const bytes =;
+          for (let i = 0; i < str.length; i++) {
+            const val = ALPHABET.indexOf(str[i]);
+            if (val < 0) throw new Error('Ошибка Base58 в digest: ' + str);
+            let carry = val;
+            for (let j = 0; j < bytes.length; j++) {
+              carry += bytes[j] * 58;
+              bytes[j] = carry & 0xff;
+              carry >>= 8;
+            }
+            while (carry > 0) {
+              bytes.push(carry & 0xff);
+              carry >>= 8;
+            }
+          }
+          for (let i = 0; i < str.length && str[i] === '1'; i++) {
+            bytes.push(0);
+          }
+          return new Uint8Array(bytes.reverse());
+        }
+
         function encodeObjArg(id, mutable) {
           const info = refMap[id];
-          if (!info) throw new Error('Не удалось получить метаданные объекта ' + id.slice(0, 10));
+          if (!info) throw new Error('Объект не найден: ' + id.slice(0, 10));
           if (info.owner && info.owner.Shared) {
             return concatBytes([
-              new Uint8Array([1, 1]), // ObjectArg::SharedObject
+              new Uint8Array([1, 1]),
               hexToBytes(id),
               u64Bytes(info.owner.Shared.initial_shared_version),
               new Uint8Array([mutable ? 1 : 0])
             ]);
           }
-          // ImmOrOwnedObject
           const digestBytes = base58Decode(info.digest);
           return concatBytes([
             new Uint8Array([1, 0]),
@@ -647,23 +669,13 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
           ]);
         }
 
-        function base58Decode(str) {
-          const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
-          let num = 0n;
-          for (let i = 0; i < str.length; i++) {
-            const idx = ALPHABET.indexOf(str[i]);
-            if (idx < 0) throw new Error('Invalid base58');
-            num = num * 58n + BigInt(idx);
-          }
-          const bytes = [];
-          while (num > 0n) { bytes.unshift(Number(num & 0xffn)); num >>= 8n; }
-          for (let i = 0; i < str.length && str[i] === '1'; i++) bytes.unshift(0);
-          return new Uint8Array(bytes);
-        }
-
-        // Получаем газовую монету SUI
+        log('2.2/3 Запрашиваю монету SUI для газа...');
         const suiCoins = await rpc('suix_getCoins', [userAddress, SUI_TYPE]);
-        const gasCoin = (suiCoins && suiCoins.data) ? suiCoins.data.find(function(c) { return BigInt(c.balance) >= 30000000n && !selectedIds.includes(c.coinObjectId); }) || suiCoins.data[0] : null;
+        const gasList = (suiCoins && suiCoins.data) ? suiCoins.data : [];
+        const gasCoin = gasList.find(function(c) {
+          return BigInt(c.balance) >= 30000000n && !selectedIds.includes(c.coinObjectId);
+        }) || gasList[0];
+
         if (!gasCoin) throw new Error('Не найдена монета SUI для оплаты газа.');
 
         const gasDigest = base58Decode(gasCoin.digest);
@@ -674,7 +686,7 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
           gasDigest
         ]);
 
-        // Inputs: 0:Config, 1:Pool, 2..N:Coins, N+1:amount, N+2:minOut(0), N+3:sqrtLimit, N+4:byAmountIn(true), N+5:Clock
+        log('2.3/3 Кодирую байты транзакции (BCS)...');
         const inputs = [
           encodeObjArg(CETUS_CONFIG, false),
           encodeObjArg(resolvedSwap.poolId, true)
@@ -698,9 +710,9 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
           coinArgs.push(concatBytes([new Uint8Array([1]), new Uint8Array([(coinIdxStart + i) & 0xff, ((coinIdxStart + i) >> 8) & 0xff])]));
         }
         const vecCmd = concatBytes([
-          new Uint8Array([4]), // Command::MakeMoveVec
-          new Uint8Array([1]), // Option<TypeTag>::Some
-          new Uint8Array([7]), // TypeTag::Struct
+          new Uint8Array([4]),
+          new Uint8Array([1]),
+          new Uint8Array([7]),
           encodeStructTag(resolvedSwap.payCoinType),
           uleb(coinArgs.length),
           concatBytes(coinArgs)
@@ -709,9 +721,9 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
         const baseIdx = coinIdxStart + selectedIds.length;
         const fnName = resolvedSwap.dir === 'a2b' ? 'swap_a2b' : 'swap_b2a';
         const callArgs = [
-          new Uint8Array([1, 0, 0]), // Input 0 (Config)
-          new Uint8Array([1, 1, 0]), // Input 1 (Pool)
-          new Uint8Array([2, 0, 0]), // Result 0 (MakeMoveVec)
+          new Uint8Array([1, 0, 0]),
+          new Uint8Array([1, 1, 0]),
+          new Uint8Array([2, 0, 0]),
           new Uint8Array([1, baseIdx & 0xff, (baseIdx >> 8) & 0xff]),
           new Uint8Array([1, (baseIdx + 1) & 0xff, ((baseIdx + 1) >> 8) & 0xff]),
           new Uint8Array([1, (baseIdx + 2) & 0xff, ((baseIdx + 2) >> 8) & 0xff]),
@@ -720,7 +732,7 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
         ];
 
         const moveCallCmd = concatBytes([
-          new Uint8Array([0]), // Command::MoveCall
+          new Uint8Array([0]),
           hexToBytes(CETUS_INTEGRATE),
           strBytes('pool_script_v2'),
           strBytes(fnName),
@@ -732,7 +744,7 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
         ]);
 
         const programmableTx = concatBytes([
-          new Uint8Array([0]), // TransactionKind::ProgrammableTransaction
+          new Uint8Array([0]),
           uleb(inputs.length),
           concatBytes(inputs),
           uleb(2),
@@ -745,8 +757,158 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
           hexToBytes(userAddress),
           uleb(1), gasRefBytes,
           hexToBytes(userAddress),
-          u64Bytes('1000'), // gas price
-          u64Bytes('30000000') // gas budget
+          u64Bytes('1000'),
+          u64Bytes('30000000')
+        ]);
+
+        const fullTxBytes = concatBytes([new Uint8Array([0]), txDataV1]);
+        let binStr = '';
+        for (let i = 0; i < fullTxBytes.length; i++) binStr += String.fromCharCode(fullTxBytes[i]);
+        const txBase64 = btoa(binStr);
+        log('2.1/3 Запрашиваю версии объектов пула...');
+        const objIds = [CETUS_CONFIG, resolvedSwap.poolId, SUI_CLOCK].concat(selectedIds);
+        const objsInfo = await rpc('sui_multiGetObjects', [objIds, { showOwner: true }]);
+        const refMap = {};
+        for (const item of (objsInfo || [])) {
+          if (item && item.data) {
+            refMap[item.data.objectId] = item.data;
+          }
+        }
+
+        function base58Decode(str) {
+          const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+          const bytes = [];
+          for (let i = 0; i < str.length; i++) {
+            const val = ALPHABET.indexOf(str[i]);
+            if (val < 0) throw new Error('Ошибка Base58 в digest: ' + str);
+            let carry = val;
+            for (let j = 0; j < bytes.length; j++) {
+              carry += bytes[j] * 58;
+              bytes[j] = carry & 0xff;
+              carry >>= 8;
+            }
+            while (carry > 0) {
+              bytes.push(carry & 0xff);
+              carry >>= 8;
+            }
+          }
+          for (let i = 0; i < str.length && str[i] === '1'; i++) {
+            bytes.push(0);
+          }
+          return new Uint8Array(bytes.reverse());
+        }
+
+        function encodeObjArg(id, mutable) {
+          const info = refMap[id];
+          if (!info) throw new Error('Объект не найден: ' + id.slice(0, 10));
+          if (info.owner && info.owner.Shared) {
+            return concatBytes([
+              new Uint8Array([1, 1]),
+              hexToBytes(id),
+              u64Bytes(info.owner.Shared.initial_shared_version),
+              new Uint8Array([mutable ? 1 : 0])
+            ]);
+          }
+          const digestBytes = base58Decode(info.digest);
+          return concatBytes([
+            new Uint8Array([1, 0]),
+            hexToBytes(id),
+            u64Bytes(info.version),
+            uleb(digestBytes.length),
+            digestBytes
+          ]);
+        }
+
+        log('2.2/3 Запрашиваю монету SUI для газа...');
+        const suiCoins = await rpc('suix_getCoins', [userAddress, SUI_TYPE]);
+        const gasList = (suiCoins && suiCoins.data) ? suiCoins.data : [];
+        const gasCoin = gasList.find(function(c) {
+          return BigInt(c.balance) >= 30000000n && !selectedIds.includes(c.coinObjectId);
+        }) || gasList[0];
+
+        if (!gasCoin) throw new Error('Не найдена монета SUI для оплаты газа.');
+
+        const gasDigest = base58Decode(gasCoin.digest);
+        const gasRefBytes = concatBytes([
+          hexToBytes(gasCoin.coinObjectId),
+          u64Bytes(gasCoin.version),
+          uleb(gasDigest.length),
+          gasDigest
+        ]);
+
+        log('2.3/3 Кодирую байты транзакции (BCS)...');
+        const inputs = [
+          encodeObjArg(CETUS_CONFIG, false),
+          encodeObjArg(resolvedSwap.poolId, true)
+        ];
+        for (const cid of selectedIds) inputs.push(encodeObjArg(cid, true));
+
+        const amtBytes = u64Bytes(rawAmount);
+        const zeroBytes = u64Bytes('0');
+        const limBytes = u128Bytes(resolvedSwap.dir === 'a2b' ? MIN_SQRT_PRICE : MAX_SQRT_PRICE);
+        const boolBytes = new Uint8Array([1]);
+
+        inputs.push(concatBytes([new Uint8Array([0]), uleb(amtBytes.length), amtBytes]));
+        inputs.push(concatBytes([new Uint8Array([0]), uleb(zeroBytes.length), zeroBytes]));
+        inputs.push(concatBytes([new Uint8Array([0]), uleb(limBytes.length), limBytes]));
+        inputs.push(concatBytes([new Uint8Array([0]), uleb(boolBytes.length), boolBytes]));
+        inputs.push(encodeObjArg(SUI_CLOCK, false));
+
+        const coinIdxStart = 2;
+        const coinArgs = [];
+        for (let i = 0; i < selectedIds.length; i++) {
+          coinArgs.push(concatBytes([new Uint8Array([1]), new Uint8Array([(coinIdxStart + i) & 0xff, ((coinIdxStart + i) >> 8) & 0xff])]));
+        }
+        const vecCmd = concatBytes([
+          new Uint8Array([4]),
+          new Uint8Array([1]),
+          new Uint8Array([7]),
+          encodeStructTag(resolvedSwap.payCoinType),
+          uleb(coinArgs.length),
+          concatBytes(coinArgs)
+        ]);
+
+        const baseIdx = coinIdxStart + selectedIds.length;
+        const fnName = resolvedSwap.dir === 'a2b' ? 'swap_a2b' : 'swap_b2a';
+        const callArgs = [
+          new Uint8Array([1, 0, 0]),
+          new Uint8Array([1, 1, 0]),
+          new Uint8Array([2, 0, 0]),
+          new Uint8Array([1, baseIdx & 0xff, (baseIdx >> 8) & 0xff]),
+          new Uint8Array([1, (baseIdx + 1) & 0xff, ((baseIdx + 1) >> 8) & 0xff]),
+          new Uint8Array([1, (baseIdx + 2) & 0xff, ((baseIdx + 2) >> 8) & 0xff]),
+          new Uint8Array([1, (baseIdx + 3) & 0xff, ((baseIdx + 3) >> 8) & 0xff]),
+          new Uint8Array([1, (baseIdx + 4) & 0xff, ((baseIdx + 4) >> 8) & 0xff])
+        ];
+
+        const moveCallCmd = concatBytes([
+          new Uint8Array([0]),
+          hexToBytes(CETUS_INTEGRATE),
+          strBytes('pool_script_v2'),
+          strBytes(fnName),
+          uleb(2),
+          new Uint8Array([7]), encodeStructTag(resolvedSwap.coinA),
+          new Uint8Array([7]), encodeStructTag(resolvedSwap.coinB),
+          uleb(callArgs.length),
+          concatBytes(callArgs)
+        ]);
+
+        const programmableTx = concatBytes([
+          new Uint8Array([0]),
+          uleb(inputs.length),
+          concatBytes(inputs),
+          uleb(2),
+          vecCmd,
+          moveCallCmd
+        ]);
+
+        const txDataV1 = concatBytes([
+          programmableTx,
+          hexToBytes(userAddress),
+          uleb(1), gasRefBytes,
+          hexToBytes(userAddress),
+          u64Bytes('1000'),
+          u64Bytes('30000000')
         ]);
 
         const fullTxBytes = concatBytes([new Uint8Array([0]), txDataV1]);
