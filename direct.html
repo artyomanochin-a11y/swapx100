@@ -812,7 +812,9 @@ throw new Error('Недостаточно баланса (или не хвата
 
 
         
-        var txDataV1 = concatBytes(new Array(programmableTx, hexToBytes(userAddress), uleb(1), gasRefBytes, hexToBytes(userAddress), u64Bytes('1000'), u64Bytes('30000000'), Uint8Array.of(0)));
+        var refGasPrice = await rpc('suix_getReferenceGasPrice', new Array()).catch(function() { return '1000'; });
+        var txDataV1 = concatBytes(new Array(programmableTx, hexToBytes(userAddress), uleb(1), gasRefBytes, hexToBytes(userAddress), u64Bytes(String(refGasPrice || '1000')), u64Bytes('30000000'), Uint8Array.of(0)));
+
         var fullTxBytes = concatBytes(new Array(Uint8Array.of(0), txDataV1));
 
         var binStr = '';
