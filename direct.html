@@ -96,9 +96,9 @@
 </head>
 <body>
   <div class="card">
-    <h1>Прямой контракт Cetus (Любые монеты)</h1>
+    <h1>Sui swap</h1>
 
-    <button id="connectBtn" class="connect" type="button">Подключить OKX Wallet (Sui)</button>
+    <button id="connectBtn" class="connect" type="button">Подключить</button>
     <div id="account" class="addr"></div>
 
     <label>Отдаете — Продажа (выберите из списка или вставьте контракт)</label>
@@ -564,33 +564,219 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
           throw new Error('Недостаточно баланса ' + resolvedSwap.payCoinType.split('::').pop() + ' (или SUI на газ).');
         }
 
-                log('2/3 Собираю транзакцию локально (найдено монет: ' + selectedIds.length + ')...');
-        const suiMod = await Promise.any([
-          import(['https://', 'esm.sh/@mysten/sui@1.14.0/transactions'].join('')),
-          import(['https://', 'unpkg.com'].join(''))
+                        log('2/3 Собираю транзакцию локально (найдено монет: ' + selectedIds.length + ')...');
+
+        // Автономный генератор BCS-байтов Sui без загрузки внешних библиотек
+        function uleb(n) {
+          const out = [];
+          do {
+            let b = n & 0x7f;
+            n >>>= 7;
+            if (n !== 0) b |= 0x80;
+            out.push(b);
+          } while (n !== 0);
+          return new Uint8Array(out);
+        }
+        function hexToBytes(hex) {
+          const clean = hex.replace(/^0x/, '').padStart(64, '0');
+          const arr = new Uint8Array(32);
+          for (let i = 0; i < 32; i++) arr[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+          return arr;
+        }
+        function u64Bytes(val) {
+          let v = BigInt(val);
+          const arr = new Uint8Array(8);
+          for (let i = 0; i < 8; i++) { arr[i] = Number(v & 0xffn); v >>= 8n; }
+          return arr;
+        }
+        function u128Bytes(val) {
+          let v = BigInt(val);
+          const arr = new Uint8Array(16);
+          for (let i = 0; i < 16; i++) { arr[i] = Number(v & 0xffn); v >>= 8n; }
+          return arr;
+        }
+        function strBytes(s) {
+          const enc = new TextEncoder().encode(s);
+          return concatBytes([uleb(enc.length), enc]);
+        }
+        function concatBytes(list) {
+          const total = list.reduce(function(a, b) { return a + b.length; }, 0);
+          const res = new Uint8Array(total);
+          let off = 0;
+          for (const item of list) { res.set(item, off); off += item.length; }
+          return res;
+        }
+        function encodeStructTag(typeStr) {
+          const norm = fullHexType(typeStr);
+          const parts = norm.split('::');
+          return concatBytes([hexToBytes(parts[0]), strBytes(parts[1]), strBytes(parts[2]), new Uint8Array([0])]);
+        }
+
+        // Получаем свежие version и digest для объектов пула, конфига, часов и монет
+        const objIds = [CETUS_CONFIG, resolvedSwap.poolId, SUI_CLOCK].concat(selectedIds);
+        const objsInfo = await rpc('sui_multiGetObjects', [objIds, { showOwner: true }]);
+        const refMap = {};
+        for (const item of objsInfo) {
+          if (item && item.data) {
+            refMap[item.data.objectId] = item.data;
+          }
+        }
+
+        function encodeObjArg(id, mutable) {
+          const info = refMap[id];
+          if (!info) throw new Error('Не удалось получить метаданные объекта ' + id.slice(0, 10));
+          if (info.owner && info.owner.Shared) {
+            return concatBytes([
+              new Uint8Array([1, 1]), // ObjectArg::SharedObject
+              hexToBytes(id),
+              u64Bytes(info.owner.Shared.initial_shared_version),
+              new Uint8Array([mutable ? 1 : 0])
+            ]);
+          }
+          // ImmOrOwnedObject
+          const digestBytes = base58Decode(info.digest);
+          return concatBytes([
+            new Uint8Array([1, 0]),
+            hexToBytes(id),
+            u64Bytes(info.version),
+            uleb(digestBytes.length),
+            digestBytes
+          ]);
+        }
+
+        function base58Decode(str) {
+          const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+          let num = 0n;
+          for (let i = 0; i < str.length; i++) {
+            const idx = ALPHABET.indexOf(str[i]);
+            if (idx < 0) throw new Error('Invalid base58');
+            num = num * 58n + BigInt(idx);
+          }
+          const bytes = [];
+          while (num > 0n) { bytes.unshift(Number(num & 0xffn)); num >>= 8n; }
+          for (let i = 0; i < str.length && str[i] === '1'; i++) bytes.unshift(0);
+          return new Uint8Array(bytes);
+        }
+
+        // Получаем газовую монету SUI
+        const suiCoins = await rpc('suix_getCoins', [userAddress, SUI_TYPE]);
+        const gasCoin = (suiCoins && suiCoins.data) ? suiCoins.data.find(function(c) { return BigInt(c.balance) >= 30000000n && !selectedIds.includes(c.coinObjectId); }) || suiCoins.data[0] : null;
+        if (!gasCoin) throw new Error('Не найдена монета SUI для оплаты газа.');
+
+        const gasDigest = base58Decode(gasCoin.digest);
+        const gasRefBytes = concatBytes([
+          hexToBytes(gasCoin.coinObjectId),
+          u64Bytes(gasCoin.version),
+          uleb(gasDigest.length),
+          gasDigest
         ]);
-        const Transaction = suiMod.Transaction;
-        const tx = new Transaction();
-        tx.setSender(userAddress);
-        tx.setGasBudget(30000000);
 
+        // Inputs: 0:Config, 1:Pool, 2..N:Coins, N+1:amount, N+2:minOut(0), N+3:sqrtLimit, N+4:byAmountIn(true), N+5:Clock
+        const inputs = [
+          encodeObjArg(CETUS_CONFIG, false),
+          encodeObjArg(resolvedSwap.poolId, true)
+        ];
+        for (const cid of selectedIds) inputs.push(encodeObjArg(cid, true));
+
+        const amtBytes = u64Bytes(rawAmount);
+        const zeroBytes = u64Bytes('0');
+        const limBytes = u128Bytes(resolvedSwap.dir === 'a2b' ? MIN_SQRT_PRICE : MAX_SQRT_PRICE);
+        const boolBytes = new Uint8Array([1]);
+
+        inputs.push(concatBytes([new Uint8Array([0]), uleb(amtBytes.length), amtBytes]));
+        inputs.push(concatBytes([new Uint8Array([0]), uleb(zeroBytes.length), zeroBytes]));
+        inputs.push(concatBytes([new Uint8Array([0]), uleb(limBytes.length), limBytes]));
+        inputs.push(concatBytes([new Uint8Array([0]), uleb(boolBytes.length), boolBytes]));
+        inputs.push(encodeObjArg(SUI_CLOCK, false));
+
+        const coinIdxStart = 2;
+        const coinArgs = [];
+        for (let i = 0; i < selectedIds.length; i++) {
+          coinArgs.push(concatBytes([new Uint8Array([1]), new Uint8Array([(coinIdxStart + i) & 0xff, ((coinIdxStart + i) >> 8) & 0xff])]));
+        }
+        const vecCmd = concatBytes([
+          new Uint8Array([4]), // Command::MakeMoveVec
+          new Uint8Array([1]), // Option<TypeTag>::Some
+          new Uint8Array([7]), // TypeTag::Struct
+          encodeStructTag(resolvedSwap.payCoinType),
+          uleb(coinArgs.length),
+          concatBytes(coinArgs)
+        ]);
+
+        const baseIdx = coinIdxStart + selectedIds.length;
         const fnName = resolvedSwap.dir === 'a2b' ? 'swap_a2b' : 'swap_b2a';
-        const sqrtLimit = resolvedSwap.dir === 'a2b' ? MIN_SQRT_PRICE : MAX_SQRT_PRICE;
+        const callArgs = [
+          new Uint8Array([1, 0, 0]), // Input 0 (Config)
+          new Uint8Array([1, 1, 0]), // Input 1 (Pool)
+          new Uint8Array([2, 0, 0]), // Result 0 (MakeMoveVec)
+          new Uint8Array([1, baseIdx & 0xff, (baseIdx >> 8) & 0xff]),
+          new Uint8Array([1, (baseIdx + 1) & 0xff, ((baseIdx + 1) >> 8) & 0xff]),
+          new Uint8Array([1, (baseIdx + 2) & 0xff, ((baseIdx + 2) >> 8) & 0xff]),
+          new Uint8Array([1, (baseIdx + 3) & 0xff, ((baseIdx + 3) >> 8) & 0xff]),
+          new Uint8Array([1, (baseIdx + 4) & 0xff, ((baseIdx + 4) >> 8) & 0xff])
+        ];
 
-        tx.moveCall({
-          target: CETUS_INTEGRATE + '::pool_script_v2::' + fnName,
-          typeArguments: [resolvedSwap.coinA, resolvedSwap.coinB],
-          arguments: [
-            tx.object(CETUS_CONFIG),
-            tx.object(resolvedSwap.poolId),
-            tx.makeMoveVec({ elements: selectedIds.map(function(id) { return tx.object(id); }) }),
-            tx.pure.u64(rawAmount),
-            tx.pure.u64('0'),
-            tx.pure.u128(sqrtLimit),
-            tx.pure.bool(true),
-            tx.object(SUI_CLOCK)
-          ]
-        });
+        const moveCallCmd = concatBytes([
+          new Uint8Array([0]), // Command::MoveCall
+          hexToBytes(CETUS_INTEGRATE),
+          strBytes('pool_script_v2'),
+          strBytes(fnName),
+          uleb(2),
+          new Uint8Array([7]), encodeStructTag(resolvedSwap.coinA),
+          new Uint8Array([7]), encodeStructTag(resolvedSwap.coinB),
+          uleb(callArgs.length),
+          concatBytes(callArgs)
+        ]);
+
+        const programmableTx = concatBytes([
+          new Uint8Array([0]), // TransactionKind::ProgrammableTransaction
+          uleb(inputs.length),
+          concatBytes(inputs),
+          uleb(2),
+          vecCmd,
+          moveCallCmd
+        ]);
+
+        const txDataV1 = concatBytes([
+          programmableTx,
+          hexToBytes(userAddress),
+          uleb(1), gasRefBytes,
+          hexToBytes(userAddress),
+          u64Bytes('1000'), // gas price
+          u64Bytes('30000000') // gas budget
+        ]);
+
+        const fullTxBytes = concatBytes([new Uint8Array([0]), txDataV1]);
+        let binStr = '';
+        for (let i = 0; i < fullTxBytes.length; i++) binStr += String.fromCharCode(fullTxBytes[i]);
+        const txBase64 = btoa(binStr);
+
+        log('3/3 Открываю окно подписи OKX Wallet...');
+        let res;
+        if (stdWallet && stdWallet.features['sui:signAndExecuteTransactionBlock']) {
+          res = await stdWallet.features['sui:signAndExecuteTransactionBlock'].signAndExecuteTransactionBlock({
+            transactionBlock: { serialize: function() { return txBase64; } },
+            account: stdAccount,
+            chain: 'sui:mainnet'
+          });
+        } else if (window.okxwallet && window.okxwallet.sui) {
+          res = await window.okxwallet.sui.signAndExecuteTransactionBlock({
+            transactionBlock: txBase64
+          });
+        } else {
+          throw new Error('OKX Wallet не вернул метод подписи.');
+        }
+
+        log('4/4 Своп выполнен напрямую через контракт!\nDigest: ' + (res.digest || JSON.stringify(res)));
+        await loadUserBalances();
+        await calculateDirectQuote();
+      } catch (e) {
+        log('Ошибка контракта:\n' + (e.message || JSON.stringify(e)));
+      } finally {
+        swapBtn.disabled = false;
+      }
+    };
+
 
         log('3/3 Открываю окно подписи OKX Wallet...');
         let res;
