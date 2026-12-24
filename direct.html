@@ -140,10 +140,11 @@
     };
 
         var RPCS = new Array(
-      'https://' + 'mainnet.' + 'suiet.app',
-      'https://' + 'fullnode.' + 'mainnet.' + 'sui.io',
-      'https://' + 'sui-mainnet-endpoint.' + 'blockvision.org'
-    );
+   'https://' + 'mainnet.' + 'suiet.app',
+   'https://' + 'fullnode.' + 'mainnet.' + 'sui.io',
+   'https://' + 'sui-mainnet-endpoint.' + 'blockvision.org',
+   'https://' + 'sui-mainnet.' + 'nodeinfra.com'
+ );
 
 
     var CETUS_INTEGRATE = '0x996c4d9480708fb8b92aa7acf819fb0497b5ec8e65ba06601cae2fb6db3312c3';
@@ -232,7 +233,7 @@
         });
 
         var timeoutPromise = new Promise(function(_, reject) {
-          setTimeout(function() { reject(new Error('таймаут 6с')); }, 6000);
+          setTimeout(function() { reject(new Error('таймаут 16с')); }, 16000);
         });
 
         return Promise.race(new Array(fetchPromise, timeoutPromise)).catch(function(err) {
