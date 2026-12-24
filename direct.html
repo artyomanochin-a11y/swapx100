@@ -549,37 +549,52 @@ throw new Error('Недостаточно баланса (или не хвата
         var fnName = (resolvedSwap.dir === 'a2b') ? 'swap_a2b' : 'swap_b2a';
         var sqrtLimit = (resolvedSwap.dir === 'a2b') ? MIN_SQRT_PRICE : MAX_SQRT_PRICE;
 
-        var txData = await rpc('unsafe_moveCall', new Array(
-          userAddress,
-          CETUS_INTEGRATE,
-          'pool_script',
-          fnName,
-          new Array(resolvedSwap.coinA, resolvedSwap.coinB),
-          new Array(
-            CETUS_CONFIG,
-            resolvedSwap.poolId,
-            selectedIds,
-            true,
-            rawAmount,
-            '0',
-            sqrtLimit,
-            SUI_CLOCK
-          ),
-          null,
-          '30000000'
-        ));
+                log('2/3 Подбираю актуальный пакет Cetus в блокчейне...');
+        var integratePkgs = new Array(
+          { pkg: '0x688f9e41c78c8b6447a9e66f202145b4f7822e0879e72f1955551a8948e32a17', mod: 'pool_script_v2', v2: true },
+          { pkg: '0x11451575c775a3e633437b827ecbc1eb51a5964b030c70f00433a9d38a602139', mod: 'pool_script_v2', v2: true },
+          { pkg: '0x3a5aa90ffa33d09100d7b6941ea1c0ffe6ab66e77062ddd26320c1b073aabb10', mod: 'pool_script_v2', v2: true },
+          { pkg: '0x996c4d9480708fb8b92aa7acf819fb0497b5ec8e65ba06601cae2fb6db3312c3', mod: 'pool_script', v2: false }
+        );
 
+        var txData = null;
+        var lastDryErr = '';
 
+        for (var p = 0; p < integratePkgs.length; p++) {
+          var cand = integratePkgs.at(p);
+          var paramsArr = cand.v2
+            ? new Array(CETUS_CONFIG, resolvedSwap.poolId, selectedIds, rawAmount, '0', sqrtLimit, true, SUI_CLOCK)
+            : new Array(CETUS_CONFIG, resolvedSwap.poolId, selectedIds, true, rawAmount, '0', sqrtLimit, SUI_CLOCK);
 
-        if (!txData || !txData.txBytes) {
-          throw new Error('RPC не вернул байты транзакции.');
+          try {
+            var tryTx = await rpc('unsafe_moveCall', new Array(
+              userAddress,
+              cand.pkg,
+              cand.mod,
+              fnName,
+              new Array(resolvedSwap.coinA, resolvedSwap.coinB),
+              paramsArr,
+              null,
+              '30000000'
+            ));
+            if (!tryTx || !tryTx.txBytes) continue;
+
+            var dry = await rpc('sui_dryRunTransactionBlock', new Array(tryTx.txBytes));
+            if (dry && dry.effects && dry.effects.status && dry.effects.status.status === 'success') {
+              txData = tryTx;
+              break;
+            } else {
+              lastDryErr = (dry && dry.effects && dry.effects.status && dry.effects.status.error) || 'unknown';
+            }
+          } catch (errTry) {
+            lastDryErr = errTry.message || String(errTry);
+          }
         }
 
-                 log('2.5/3 Проверяю симуляцию в сети Sui...');
-        var dry = await rpc('sui_dryRunTransactionBlock', new Array(txData.txBytes));
-        if (dry && dry.effects && dry.effects.status && dry.effects.status.status !== 'success') {
-          throw new Error('Контракт отклонил своп: ' + (dry.effects.status.error || JSON.stringify(dry.effects.status)));
+        if (!txData) {
+          throw new Error('Ни один пакет Cetus не принял транзакцию. Последний ответ: ' + lastDryErr);
         }
+
   
                  log('3/3 Открываю окно подписи OKX Wallet...');
         var res;
