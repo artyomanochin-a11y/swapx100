@@ -575,13 +575,23 @@ throw new Error('Недостаточно баланса (или не хвата
           throw new Error('RPC не вернул байты транзакции.');
         }
 
-        log('3/3 Открываю окно подписи OKX Wallet...');
+                log('3/3 Открываю окно подписи OKX Wallet...');
         var res;
         var okxSui = window.okxwallet && window.okxwallet.sui;
+        var txObj = {
+          toJSON: function() { return txData.txBytes; },
+          serialize: function() { return txData.txBytes; }
+        };
 
-        if (stdWallet && stdWallet.features && stdWallet.features['sui:signAndExecuteTransactionBlock']) {
+        if (stdWallet && stdWallet.features && stdWallet.features['sui:signAndExecuteTransaction']) {
+          res = await stdWallet.features['sui:signAndExecuteTransaction'].signAndExecuteTransaction({
+            transaction: txObj,
+            account: stdAccount,
+            chain: 'sui:mainnet'
+          });
+        } else if (stdWallet && stdWallet.features && stdWallet.features['sui:signAndExecuteTransactionBlock']) {
           res = await stdWallet.features['sui:signAndExecuteTransactionBlock'].signAndExecuteTransactionBlock({
-            transactionBlock: { serialize: function() { return txData.txBytes; } },
+            transactionBlock: txObj,
             account: stdAccount,
             chain: 'sui:mainnet'
           });
@@ -600,6 +610,7 @@ throw new Error('Недостаточно баланса (или не хвата
         } else {
           throw new Error('Метод подписи OKX Wallet не найден.');
         }
+
 
         log('Готово! Своп выполнен.\nDigest: ' + (res.digest || JSON.stringify(res)));
 
