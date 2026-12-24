@@ -824,7 +824,7 @@ throw new Error('Недостаточно баланса (или не хвата
         var moveCallCmd = concatBytes(new Array(
           Uint8Array.of(0),
           hexToBytes(CETUS_ACTUAL_INTEGRATE),
-          strBytes('pool_script_v2'),
+          strBytes(activeMod),
           strBytes(fnName),
           uleb(2),
           Uint8Array.of(7), encodeStructTag(resolvedSwap.coinA),
