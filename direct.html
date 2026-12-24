@@ -769,12 +769,12 @@ throw new Error('Недостаточно баланса (или не хвата
         for (var q = 0; q < selectedIds.length; q++) {
           coinArgs.push(Uint8Array.of(1, (coinIdxStart + q) & 0xff, ((coinIdxStart + q) >> 8) & 0xff));
         }
-        var vecCmd = concatBytes(new Array(
-          Uint8Array.of(4, 1, 7),
-          encodeStructTag(resolvedSwap.payCoinType),
+                var vecCmd = concatBytes(new Array(
+          Uint8Array.of(4, 0),
           uleb(coinArgs.length),
           concatBytes(coinArgs)
         ));
+
 
         var baseIdx = coinIdxStart + selectedIds.length;
         var callArgs = new Array(
