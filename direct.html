@@ -575,7 +575,7 @@ throw new Error('Недостаточно баланса (или не хвата
           throw new Error('RPC не вернул байты транзакции.');
         }
 
-                log('3/3 Открываю окно подписи OKX Wallet...');
+                        log('3/3 Открываю окно подписи OKX Wallet...');
         var res;
         var okxSui = window.okxwallet && window.okxwallet.sui;
         var txObj = {
@@ -583,33 +583,38 @@ throw new Error('Недостаточно баланса (или не хвата
           serialize: function() { return txData.txBytes; }
         };
 
-        if (stdWallet && stdWallet.features && stdWallet.features['sui:signAndExecuteTransaction']) {
-          res = await stdWallet.features['sui:signAndExecuteTransaction'].signAndExecuteTransaction({
+        if (stdWallet && stdWallet.features && stdWallet.features['sui:signTransaction']) {
+          var signedStd = await stdWallet.features['sui:signTransaction'].signTransaction({
             transaction: txObj,
             account: stdAccount,
             chain: 'sui:mainnet'
           });
-        } else if (stdWallet && stdWallet.features && stdWallet.features['sui:signAndExecuteTransactionBlock']) {
-          res = await stdWallet.features['sui:signAndExecuteTransactionBlock'].signAndExecuteTransactionBlock({
-            transactionBlock: txObj,
-            account: stdAccount,
-            chain: 'sui:mainnet'
-          });
-        } else if (okxSui && typeof okxSui.signAndExecuteTransaction === 'function') {
-          res = await okxSui.signAndExecuteTransaction({
-            transaction: txData.txBytes
-          });
+          log('Отправляю подписанную транзакцию в блокчейн Sui...');
+          res = await rpc('sui_executeTransactionBlock', new Array(
+            signedStd.bytes || txData.txBytes,
+            new Array(signedStd.signature),
+            { showEffects: true },
+            'WaitForLocalExecution'
+          ));
         } else if (okxSui && typeof okxSui.signTransaction === 'function') {
           var signed = await okxSui.signTransaction({ transaction: txData.txBytes });
+          log('Отправляю подписанную транзакцию в блокчейн Sui...');
           res = await rpc('sui_executeTransactionBlock', new Array(
             signed.bytes || txData.txBytes,
             new Array(signed.signature),
             { showEffects: true },
             'WaitForLocalExecution'
           ));
+        } else if (stdWallet && stdWallet.features && stdWallet.features['sui:signAndExecuteTransaction']) {
+          res = await stdWallet.features['sui:signAndExecuteTransaction'].signAndExecuteTransaction({
+            transaction: txObj,
+            account: stdAccount,
+            chain: 'sui:mainnet'
+          });
         } else {
           throw new Error('Метод подписи OKX Wallet не найден.');
         }
+
 
 
         log('Готово! Своп выполнен.\nDigest: ' + (res.digest || JSON.stringify(res)));
