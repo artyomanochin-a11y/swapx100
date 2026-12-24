@@ -558,36 +558,37 @@ throw new Error('Недостаточно баланса (или не хвата
           { pkg: '0x996c4d9480708fb8b92aa7acf819fb0497b5ec8e65ba06601cae2fb6db3312c3', mod: 'pool_script', v2: false }
         );
 
-        var pkgErrors = new Array();
+                var pkgErrors = new Array();
         var pkgTests = integratePkgs.map(async function(cand) {
-          var paramsArr = cand.v2
-            ? new Array(CETUS_CONFIG, resolvedSwap.poolId, selectedIds, rawAmount, '0', sqrtLimit, true, SUI_CLOCK)
-            : new Array(CETUS_CONFIG, resolvedSwap.poolId, selectedIds, true, rawAmount, '0', sqrtLimit, SUI_CLOCK);
+          try {
+            var paramsArr = cand.v2
+              ? new Array(CETUS_CONFIG, resolvedSwap.poolId, selectedIds, rawAmount, '0', sqrtLimit, true, SUI_CLOCK)
+              : new Array(CETUS_CONFIG, resolvedSwap.poolId, selectedIds, true, rawAmount, '0', sqrtLimit, SUI_CLOCK);
 
-          var tryTx = await rpc('unsafe_moveCall', new Array(
-            userAddress,
-            cand.pkg,
-            cand.mod,
-            fnName,
-            new Array(resolvedSwap.coinA, resolvedSwap.coinB),
-            paramsArr,
-            null,
-            '30000000'
-          ));
-          if (!tryTx || !tryTx.txBytes) throw new Error('empty txBytes');
+            var tryTx = await rpc('unsafe_moveCall', new Array(
+              userAddress,
+              cand.pkg,
+              cand.mod,
+              fnName,
+              new Array(resolvedSwap.coinA, resolvedSwap.coinB),
+              paramsArr,
+              null,
+              '30000000'
+            ));
+            if (!tryTx || !tryTx.txBytes) throw new Error('empty txBytes');
 
-          var dry = await rpc('sui_dryRunTransactionBlock', new Array(tryTx.txBytes));
-          if (dry && dry.effects && dry.effects.status && dry.effects.status.status === 'success') {
-            return tryTx;
+            var dry = await rpc('sui_dryRunTransactionBlock', new Array(tryTx.txBytes));
+            if (dry && dry.effects && dry.effects.status && dry.effects.status.status === 'success') {
+              return tryTx;
+            }
+            var errText = (dry && dry.effects && dry.effects.status && dry.effects.status.error) || 'abort';
+            throw new Error(errText);
+          } catch (e) {
+            pkgErrors.push(cand.pkg.slice(0, 8) + ': ' + (e.message || e));
+            throw e;
           }
-          var errText = (dry && dry.effects && dry.effects.status && dry.effects.status.error) || 'abort';
-          pkgErrors.push(cand.pkg.slice(0, 8) + ': ' + errText);
-          throw new Error(errText);
         });
 
-        var txData = await Promise.any(pkgTests).catch(function() {
-          throw new Error('Контракты Cetus отклонили запрос:\n' + pkgErrors.join('\n'));
-        });
 
 
   
