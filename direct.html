@@ -120,6 +120,8 @@
 
     <label>Сумма продажи</label>
     <input id="amountInput" type="number" step="any" min="0.000001" value="0.1" />
+    <label>Проскальзывание (Slippage %)</label>
+    <input id="slippageInput" type="number" step="0.1" min="0.1" max="50" value="1" />
 
     <div id="quoteBox" class="info-box">
       <div id="quotePairText" style="color:#8b949e; font-size:12px;"></div>
@@ -543,14 +545,16 @@ var feeRate = Number(fields.fee_rate || 2500) / 1000000;
 var estimatedOut = amtFloat * unitRate * (1 - feeRate);
 var sellSym = sellCoin.split('::').pop();
 var buySym = buyCoin.split('::').pop();
-resolvedSwap = {
-poolId: poolId,
-coinA: coinA,
-coinB: coinB,
-dir: dir,
-payCoinType: sellCoin,
-payDecimals: (dir === 'a2b') ? decA : decB
-};
+    resolvedSwap = {
+      poolId: poolId,
+      coinA: coinA,
+      coinB: coinB,
+      dir: dir,
+      payCoinType: sellCoin,
+      payDecimals: (dir === 'a2b') ? decA : decB,
+      buyDecimals: (dir === 'a2b') ? decB : decA,
+      estimatedOut: estimatedOut
+    };
 quoteBox.style.display = 'block';
 quotePairText.textContent = 'Пул Cetus: ' + coinA.split('::').pop() + ' / ' + coinB.split('::').pop() + ' (комиссия ' + (feeRate * 100).toFixed(2) + '%)';
 quoteOutText.textContent = 'Вы получите: ≈ ' + estimatedOut.toLocaleString('ru-RU', { maximumFractionDigits: 6 }) + ' ' + buySym;
@@ -757,7 +761,14 @@ throw new Error('Недостаточно баланса (или не хвата
         for (var s = 0; s < selectedIds.length; s++) inputs.push(encodeObjArg(selectedIds.at(s), true));
 
         var amtBytes = u64Bytes(rawAmount);
-        var zeroBytes = u64Bytes('0');
+        var slipEl = document.getElementById('slippageInput');
+    var slipPct = slipEl ? parseFloat(slipEl.value.replace(',', '.')) : 1;
+    if (isNaN(slipPct) || slipPct < 0 || slipPct >= 100) slipPct = 1;
+
+    var minOutFloat = resolvedSwap.estimatedOut * (1 - slipPct / 100);
+    var minOutRaw = BigInt(Math.floor(minOutFloat * Math.pow(10, resolvedSwap.buyDecimals))).toString();
+    var zeroBytes = u64Bytes(minOutRaw);
+
         var limBytes = u128Bytes(sqrtLimit);
         inputs.push(concatBytes(new Array(Uint8Array.of(0), uleb(amtBytes.length), amtBytes)));
         inputs.push(concatBytes(new Array(Uint8Array.of(0), uleb(zeroBytes.length), zeroBytes)));
