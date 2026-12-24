@@ -641,22 +641,37 @@ throw new Error('Недостаточно баланса (или не хвата
                                                  log('2/3 Собираю транзакцию локально (BCS)...');
         var fnName = (resolvedSwap.dir === 'a2b') ? 'swap_a2b' : 'swap_b2a';
         var sqrtLimit = (resolvedSwap.dir === 'a2b') ? MIN_SQRT_PRICE : MAX_SQRT_PRICE;
-                        var CETUS_ACTUAL_INTEGRATE = '0x996c4d9480708fb8b92aa7acf819fb0497b5ec8e65ba06601cae2fb6db3312c3';
+                                var CETUS_ACTUAL_INTEGRATE = '0x996c4d9480708fb8b92aa7acf819fb0497b5ec8e65ba06601cae2fb6db3312c3';
+        var activeMod = 'pool_script';
+        var isV2 = false;
         try {
           var qPkg2 = 'query($pool: SuiAddress!) {' +
             ' object(address: $pool) {' +
-            ' previousTransaction { effects { dependencies { address asMovePackage { module(name: "pool_script_v2") { name } } } } } } }';
+            ' previousTransaction { effects { dependencies { address asMovePackage {' +
+            ' m2: module(name: "pool_script_v2") { name }' +
+            ' m1: module(name: "pool_script") { name }' +
+            ' } } } } } }';
           var dPkg = await gql(qPkg2, { pool: resolvedSwap.poolId });
           var pObj = dPkg && dPkg.object && dPkg.object.previousTransaction;
           var deps = (pObj && pObj.effects && pObj.effects.dependencies) || new Array();
           for (var dIdx = 0; dIdx < deps.length; dIdx++) {
             var dep = deps.at(dIdx);
-            if (dep && dep.asMovePackage && dep.asMovePackage.module) {
+            var pkgObj = dep && dep.asMovePackage;
+            if (pkgObj && pkgObj.m2) {
               CETUS_ACTUAL_INTEGRATE = dep.address;
+              activeMod = 'pool_script_v2';
+              isV2 = true;
+              break;
+            }
+            if (pkgObj && pkgObj.m1) {
+              CETUS_ACTUAL_INTEGRATE = dep.address;
+              activeMod = 'pool_script';
+              isV2 = false;
               break;
             }
           }
         } catch (_) {}
+
 
 
 
