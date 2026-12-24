@@ -832,21 +832,41 @@ throw new Error('Недостаточно баланса (или не хвата
         var res;
         var okxSui = window.okxwallet && window.okxwallet.sui;
 
-            if (stdWallet && stdWallet.features && stdWallet.features['sui:signTransaction']) {
+                async function executeTxGraphQL(txBytesBase64, signatureBase64) {
+      var response = await fetch('https://graphql.mainnet.sui.io/graphql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: 'mutation ($txBytes: String!, $signatures: [String!]!) { executeTransactionBlock(txBytes: $txBytes, signatures: $signatures) { effects { status digest } } }',
+          variables: {
+            txBytes: txBytesBase64,
+            signatures: new Array(signatureBase64)
+          }
+        })
+      });
+      var json = await response.json();
+      if (json.errors) throw new Error(json.errors[0].message);
+      var eff = json.data.executeTransactionBlock.effects;
+      if (eff.status !== 'SUCCESS') throw new Error('Статус транзакции: ' + eff.status);
+      return { digest: eff.digest };
+    }
+
+    if (stdWallet && stdWallet.features && stdWallet.features['sui:signTransaction']) {
       var signedStd = await stdWallet.features['sui:signTransaction'].signTransaction({
         transaction: { toJSON: function() { return txBase64; }, serialize: function() { return fullTxBytes; } },
         account: stdAccount,
         chain: 'sui:mainnet'
       });
       log('Отправляю подписанную транзакцию в блокчейн Sui...');
-      res = await rpc('sui_executeTransactionBlock', new Array(signedStd.bytes || txBase64, new Array(signedStd.signature)));
+      res = await executeTxGraphQL(signedStd.bytes || txBase64, signedStd.signature);
     } else if (okxSui && typeof okxSui.signTransaction === 'function') {
       var signed = await okxSui.signTransaction({ transaction: txBase64 });
       log('Отправляю подписанную транзакцию в блокчейн Sui...');
-      res = await rpc('sui_executeTransactionBlock', new Array(signed.bytes || txBase64, new Array(signed.signature)));
+      res = await executeTxGraphQL(signed.bytes || txBase64, signed.signature);
     } else {
       throw new Error('Метод локальной подписи OKX Wallet не найден.');
     }
+
 
 
 
