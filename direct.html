@@ -242,7 +242,7 @@
       return parts.join('::');
     }
 
-    function addChip(container, label, coinType, isSell) {
+      function addChip(container, label, coinType, isSell) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'chip';
@@ -259,6 +259,7 @@
       };
       container.appendChild(b);
     }
+
 
     function renderDefaultChips() {
       const list = [
