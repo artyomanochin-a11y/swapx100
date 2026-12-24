@@ -644,13 +644,6 @@ throw new Error('Недостаточно баланса (или не хвата
                                         var CETUS_ACTUAL_INTEGRATE = '0x996c4d9480708fb8b92aa7acf819fb0497b5ec8e65ba06601cae2fb6db3312c3';
         var activeMod = 'pool_script';
         var isV2 = false;
-                                var qPkg2 = 'query($defPkg: SuiAddress!, $fn: String!) {' +
-          ' defObj: object(address: $defPkg) { asMovePackage { module(name: "pool_script") { function(name: $fn) { parameters { repr } } } } }' +
-          ' }';
-        var dPkg = await gql(qPkg2, { defPkg: CETUS_ACTUAL_INTEGRATE, fn: fnName });
-        var defParams = (dPkg && dPkg.defObj && dPkg.defObj.asMovePackage && dPkg.defObj.asMovePackage.module && dPkg.defObj.asMovePackage.module.function && dPkg.defObj.asMovePackage.module.function.parameters) || new Array();
-        throw new Error('Параметры 0x996c (' + defParams.length + '):\n' + defParams.map(function(p) { return p.repr; }).join('\n'));
-
         function uleb(n) {
           var out = new Array();
           do {
@@ -783,36 +776,17 @@ throw new Error('Недостаточно баланса (или не хвата
           concatBytes(coinArgs)
         ));
 
-        var outCoinType = (resolvedSwap.dir === 'a2b') ? resolvedSwap.coinB : resolvedSwap.coinA;
-        var vecOutCmd = concatBytes(new Array(
-          Uint8Array.of(5, 1, 7),
-          encodeStructTag(outCoinType),
-          uleb(0)
-        ));
-
-        var baseIdx = coinIdxStart + selectedIds.length;
-        var callArgs = isV2
-          ? new Array(
-              Uint8Array.of(1, 0, 0),
-              Uint8Array.of(1, 1, 0),
-              Uint8Array.of(2, 0, 0),
-              Uint8Array.of(1, baseIdx & 0xff, (baseIdx >> 8) & 0xff),
-              Uint8Array.of(1, (baseIdx + 1) & 0xff, ((baseIdx + 1) >> 8) & 0xff),
-              Uint8Array.of(1, (baseIdx + 2) & 0xff, ((baseIdx + 2) >> 8) & 0xff),
-              Uint8Array.of(1, (baseIdx + 3) & 0xff, ((baseIdx + 3) >> 8) & 0xff),
-              Uint8Array.of(1, (baseIdx + 4) & 0xff, ((baseIdx + 4) >> 8) & 0xff)
-            )
-          : new Array(
-              Uint8Array.of(1, 0, 0),
-              Uint8Array.of(1, 1, 0),
-              Uint8Array.of(2, 0, 0),
-              Uint8Array.of(2, 1, 0),
-              Uint8Array.of(1, (baseIdx + 3) & 0xff, ((baseIdx + 3) >> 8) & 0xff),
-              Uint8Array.of(1, baseIdx & 0xff, (baseIdx >> 8) & 0xff),
-              Uint8Array.of(1, (baseIdx + 1) & 0xff, ((baseIdx + 1) >> 8) & 0xff),
-              Uint8Array.of(1, (baseIdx + 2) & 0xff, ((baseIdx + 2) >> 8) & 0xff),
-              Uint8Array.of(1, (baseIdx + 4) & 0xff, ((baseIdx + 4) >> 8) & 0xff)
-            );
+               var baseIdx = coinIdxStart + selectedIds.length;
+        var callArgs = new Array(
+          Uint8Array.of(1, 0, 0),
+          Uint8Array.of(1, 1, 0),
+          Uint8Array.of(2, 0, 0),
+          Uint8Array.of(1, (baseIdx + 3) & 0xff, ((baseIdx + 3) >> 8) & 0xff),
+          Uint8Array.of(1, baseIdx & 0xff, (baseIdx >> 8) & 0xff),
+          Uint8Array.of(1, (baseIdx + 1) & 0xff, ((baseIdx + 1) >> 8) & 0xff),
+          Uint8Array.of(1, (baseIdx + 2) & 0xff, ((baseIdx + 2) >> 8) & 0xff),
+          Uint8Array.of(1, (baseIdx + 4) & 0xff, ((baseIdx + 4) >> 8) & 0xff)
+        );
 
         var moveCallCmd = concatBytes(new Array(
           Uint8Array.of(0),
@@ -826,9 +800,15 @@ throw new Error('Недостаточно баланса (или не хвата
           concatBytes(callArgs)
         ));
 
-        var programmableTx = isV2
-          ? concatBytes(new Array(Uint8Array.of(0), uleb(inputs.length), concatBytes(inputs), uleb(2), vecCmd, moveCallCmd))
-          : concatBytes(new Array(Uint8Array.of(0), uleb(inputs.length), concatBytes(inputs), uleb(3), vecCmd, vecOutCmd, moveCallCmd));
+        var programmableTx = concatBytes(new Array(
+          Uint8Array.of(0),
+          uleb(inputs.length),
+          concatBytes(inputs),
+          uleb(2),
+          vecCmd,
+          moveCallCmd
+        ));
+
 
 
         
