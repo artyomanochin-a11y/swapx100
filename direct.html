@@ -98,7 +98,7 @@
   <div class="card">
     <h1>Sui swap</h1>
 
-    <button id="connectBtn" class="connect" type="button">Подключить</button>
+    <button id="connectBtn" class="connect" type="button">Подключить OKX Wallet (Sui)</button>
     <div id="account" class="addr"></div>
 
     <label>Отдаете — Продажа (выберите из списка или вставьте контракт)</label>
@@ -777,39 +777,6 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
       }
     };
 
-
-        log('3/3 Открываю окно подписи OKX Wallet...');
-        let res;
-        if (stdWallet && stdWallet.features['sui:signAndExecuteTransaction']) {
-          res = await stdWallet.features['sui:signAndExecuteTransaction'].signAndExecuteTransaction({
-            transaction: tx,
-            account: stdAccount,
-            chain: 'sui:mainnet'
-          });
-        } else if (stdWallet && stdWallet.features['sui:signAndExecuteTransactionBlock']) {
-          res = await stdWallet.features['sui:signAndExecuteTransactionBlock'].signAndExecuteTransactionBlock({
-            transactionBlock: tx,
-            account: stdAccount,
-            chain: 'sui:mainnet'
-          });
-        } else if (window.okxwallet && window.okxwallet.sui) {
-          res = await window.okxwallet.sui.signAndExecuteTransactionBlock({
-            transactionBlock: tx
-          });
-        } else {
-          throw new Error('OKX Wallet не вернул метод подписи.');
-        }
-
-        log('4/4 Своп выполнен напрямую через контракт!\nDigest: ' + (res.digest || JSON.stringify(res)));
-        await loadUserBalances();
-        await calculateDirectQuote();
-      } catch (e) {
-        log('Ошибка контракта:\n' + (e.message || JSON.stringify(e)));
-      } finally {
-        swapBtn.disabled = false;
-      }
-    };
-    
 </script>
 </body>
 </html>
