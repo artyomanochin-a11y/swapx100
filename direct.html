@@ -766,21 +766,47 @@ const rawAmount = BigInt(Math.round(amtFloat * (10 ** resolvedSwap.payDecimals))
         for (let i = 0; i < fullTxBytes.length; i++) binStr += String.fromCharCode(fullTxBytes[i]);
         const txBase64 = btoa(binStr);
 
-        log('3/3 Открываю окно подписи OKX Wallet...');
+                log('3/3 Открываю окно подписи OKX Wallet...');
         let res;
-        if (stdWallet && stdWallet.features['sui:signAndExecuteTransactionBlock']) {
+        const okxSui = window.okxwallet && window.okxwallet.sui;
+
+        if (stdWallet && stdWallet.features['sui:signAndExecuteTransaction']) {
+          res = await stdWallet.features['sui:signAndExecuteTransaction'].signAndExecuteTransaction({
+            transaction: { toJSON: function() { return txBase64; }, serialize: function() { return txBase64; } },
+            account: stdAccount,
+            chain: 'sui:mainnet'
+          });
+        } else if (stdWallet && stdWallet.features['sui:signAndExecuteTransactionBlock']) {
           res = await stdWallet.features['sui:signAndExecuteTransactionBlock'].signAndExecuteTransactionBlock({
             transactionBlock: { serialize: function() { return txBase64; } },
             account: stdAccount,
             chain: 'sui:mainnet'
           });
-        } else if (window.okxwallet && window.okxwallet.sui) {
-          res = await window.okxwallet.sui.signAndExecuteTransactionBlock({
-            transactionBlock: txBase64
+        } else if (okxSui && typeof okxSui.signAndExecuteTransaction === 'function') {
+          res = await okxSui.signAndExecuteTransaction({
+            transaction: txBase64
           });
+        } else if (okxSui && typeof okxSui.signTransaction === 'function') {
+          const signed = await okxSui.signTransaction({ transaction: txBase64 });
+          res = await rpc('sui_executeTransactionBlock', [
+            signed.bytes || txBase64,
+            [signed.signature],
+            { showEffects: true },
+            'WaitForLocalExecution'
+          ]);
+        } else if (okxSui && typeof okxSui.signTransactionBlock === 'function') {
+          const signed = await okxSui.signTransactionBlock({ transactionBlock: txBase64 });
+          res = await rpc('sui_executeTransactionBlock', [
+            signed.transactionBlockBytes || txBase64,
+            [signed.signature],
+            { showEffects: true },
+            'WaitForLocalExecution'
+          ]);
         } else {
-          throw new Error('OKX Wallet не вернул метод подписи.');
+          const methods = okxSui ? Object.keys(okxSui).join(', ') : 'нет okxSui';
+          throw new Error('Метод подписи не найден. Доступные методы: ' + methods);
         }
+
 
         log('4/4 Своп выполнен напрямую через контракт!\nDigest: ' + (res.digest || JSON.stringify(res)));
         await loadUserBalances();
