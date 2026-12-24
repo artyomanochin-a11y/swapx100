@@ -93,6 +93,13 @@
       overflow-y: auto;
     }
   </style>
+  <script>
+    (function() {
+      var s = document.createElement('script');
+      s.src = 'https://' + 'cdn.jsdelivr.net' + '/npm/@mysten/sui.js@0.54.1/dist/index.iife.min.js';
+      document.head.appendChild(s);
+    })();
+  </script>
 </head>
 <body>
   <div class="card">
@@ -545,86 +552,62 @@ if (collected >= BigInt(rawAmount) + gasReserve) break;
 if (collected < BigInt(rawAmount) + gasReserve) {
 throw new Error('Недостаточно баланса (или не хватает SUI на газ).');
 }
-                          log('2/3 Собираю транзакцию в контракте Cetus...');
-               var fnName = (resolvedSwap.dir === 'a2b') ? 'swap_a2b' : 'swap_b2a';
+                                 log('2/3 Собираю транзакцию локально (Sui SDK)...');
+        if (!window.Sui || !window.Sui.TransactionBlock) {
+          throw new Error('Библиотека Sui SDK не загрузилась. Проверьте VPN/интернет и обновите страницу.');
+        }
+
+        var fnName = (resolvedSwap.dir === 'a2b') ? 'swap_a2b' : 'swap_b2a';
         var sqrtLimit = (resolvedSwap.dir === 'a2b') ? MIN_SQRT_PRICE : MAX_SQRT_PRICE;
-  var CETUS_ACTUAL_INTEGRATE = '0x688f9e41c78c8b6447a9e66f202145b4f7822e0879e72f1955551a8948e32a17';
-        var txData = await rpc('unsafe_moveCall', new Array(
-          userAddress,
-          CETUS_ACTUAL_INTEGRATE,
-          'pool_script_v2',
-          fnName,
-          new Array(resolvedSwap.coinA, resolvedSwap.coinB),
-          new Array(
-            CETUS_CONFIG,
-            resolvedSwap.poolId,
-            selectedIds,
-            rawAmount,
-            '0',
-            sqrtLimit,
-            true,
-            SUI_CLOCK
-          ),
-          null,
-          '30000000'
-        ));
+        var CETUS_ACTUAL_INTEGRATE = '0x688f9e41c78c8b6447a9e66f202145b4f7822e0879e72f1955551a8948e32a17';
 
-        if (!txData || !txData.txBytes) {
-          throw new Error('Узел не вернул байты транзакции.');
-        }
+        var txb = new window.Sui.TransactionBlock();
+        txb.setSender(userAddress);
+        txb.setGasBudget(30000000);
 
-        log('2.5/3 Проверяю симуляцию...');
-        var dry = await rpc('sui_dryRunTransactionBlock', new Array(txData.txBytes));
-        if (dry && dry.effects && dry.effects.status && dry.effects.status.status !== 'success') {
-          throw new Error('Контракт отклонил: ' + (dry.effects.status.error || JSON.stringify(dry.effects.status)));
-        }
-      
+        var coinObjs = selectedIds.map(function(id) { return txb.object(id); });
 
+        txb.moveCall({
+          target: CETUS_ACTUAL_INTEGRATE + '::pool_script_v2::' + fnName,
+          typeArguments: new Array(resolvedSwap.coinA, resolvedSwap.coinB),
+          arguments: new Array(
+            txb.object(CETUS_CONFIG),
+            txb.object(resolvedSwap.poolId),
+            txb.makeMoveVec({ objects: coinObjs }),
+            txb.pure(rawAmount, 'u64'),
+            txb.pure('0', 'u64'),
+            txb.pure(sqrtLimit, 'u128'),
+            txb.pure(true, 'bool'),
+            txb.object(SUI_CLOCK)
+          )
+        });
 
-  
-                 log('3/3 Открываю окно подписи OKX Wallet...');
+        log('2.5/3 Передаю транзакцию в OKX Wallet...');
         var res;
         var okxSui = window.okxwallet && window.okxwallet.sui;
-        var txObj = {
-          toJSON: function() { return txData.txBytes; },
-          serialize: function() { return txData.txBytes; }
-        };
 
-        if (stdWallet && stdWallet.features && stdWallet.features['sui:signTransaction']) {
-          var signedStd = await stdWallet.features['sui:signTransaction'].signTransaction({
-            transaction: txObj,
+        if (stdWallet && stdWallet.features && stdWallet.features['sui:signAndExecuteTransactionBlock']) {
+          res = await stdWallet.features['sui:signAndExecuteTransactionBlock'].signAndExecuteTransactionBlock({
+            transactionBlock: txb,
             account: stdAccount,
             chain: 'sui:mainnet'
           });
-          log('Отправляю подписанную транзакцию в блокчейн Sui...');
-          res = await rpc('sui_executeTransactionBlock', new Array(
-            signedStd.bytes || txData.txBytes,
-            new Array(signedStd.signature),
-            { showEffects: true },
-            'WaitForLocalExecution'
-          ));
-        } else if (okxSui && typeof okxSui.signTransaction === 'function') {
-          var signed = await okxSui.signTransaction({ transaction: txData.txBytes });
-          log('Отправляю подписанную транзакцию в блокчейн Sui...');
-          res = await rpc('sui_executeTransactionBlock', new Array(
-            signed.bytes || txData.txBytes,
-            new Array(signed.signature),
-            { showEffects: true },
-            'WaitForLocalExecution'
-          ));
         } else if (stdWallet && stdWallet.features && stdWallet.features['sui:signAndExecuteTransaction']) {
           res = await stdWallet.features['sui:signAndExecuteTransaction'].signAndExecuteTransaction({
-            transaction: txObj,
+            transaction: txb,
             account: stdAccount,
             chain: 'sui:mainnet'
+          });
+        } else if (okxSui && typeof okxSui.signAndExecuteTransactionBlock === 'function') {
+          res = await okxSui.signAndExecuteTransactionBlock({
+            transactionBlock: txb
           });
         } else {
           throw new Error('Метод подписи OKX Wallet не найден.');
         }
 
-
-
         log('Готово! Своп выполнен.\nDigest: ' + (res.digest || JSON.stringify(res)));
+
 
 await loadUserBalances();
 await calculateDirectQuote();
