@@ -255,21 +255,22 @@
         return (d3 && d3.coinMetadata) || { decimals: 9 };
       }
 
-      if (method === 'suix_getAllCoins') {
+            if (method === 'suix_getAllCoins') {
         var d4 = await gql(
-          'query($addr: SuiAddress!) { address(address: $addr) { coins(first: 50) { nodes { address version digest coinBalance contents { type { repr } } } } } }',
+          'query($addr: SuiAddress!) { address(address: $addr) { objects(first: 50, filter: { type: "0x2::coin::Coin" }) { nodes { address version digest asMoveObject { contents { type { repr } json } } } } } }',
           { addr: params.at(0) }
         );
-        var cNodes = (d4 && d4.address && d4.address.coins && d4.address.coins.nodes) || new Array();
+        var cNodes = (d4 && d4.address && d4.address.objects && d4.address.objects.nodes) || new Array();
         return {
           data: cNodes.map(function(c) {
-            var fullT = (c.contents && c.contents.type && c.contents.type.repr) || '';
+            var fullT = (c.asMoveObject && c.asMoveObject.contents && c.asMoveObject.contents.type && c.asMoveObject.contents.type.repr) || '';
             var inner = fullT.replace(/^0x0*2::coin::Coin<(.+)>$/, '$1');
+            var jData = (c.asMoveObject && c.asMoveObject.contents && c.asMoveObject.contents.json) || {};
             return {
               coinObjectId: c.address,
               version: String(c.version),
               digest: c.digest,
-              balance: String(c.coinBalance),
+              balance: String(jData.balance || '0'),
               coinType: inner
             };
           })
@@ -303,12 +304,12 @@
 
       if (method === 'sui_dryRunTransactionBlock') {
         var d6 = await gql(
-          'mutation($tx: String!) { dryRunTransactionBlock(txBytes: $tx) { error transaction { effects { status errors } } } }',
+          'mutation($tx: Base64!) { simulateTransaction(transaction: { bcs: { value: $tx } }) { error effects { status executionError { message } } } }',
           { tx: params.at(0) }
         );
-        var dr = d6 && d6.dryRunTransactionBlock;
-        var isOk = dr && !dr.error && dr.transaction && dr.transaction.effects && dr.transaction.effects.status === 'SUCCESS';
-        var errMsg = (dr && (dr.error || (dr.transaction && dr.transaction.effects && dr.transaction.effects.errors && dr.transaction.effects.errors.join('; ')))) || '';
+        var dr = d6 && d6.simulateTransaction;
+        var isOk = dr && !dr.error && dr.effects && dr.effects.status === 'SUCCESS';
+        var errMsg = (dr && (dr.error || (dr.effects && dr.effects.executionError && dr.effects.executionError.message))) || '';
         return {
           effects: {
             status: {
@@ -321,10 +322,10 @@
 
       if (method === 'sui_executeTransactionBlock') {
         var d7 = await gql(
-          'mutation($tx: String!, $sigs: [String!]!) { executeTransactionBlock(txBytes: $tx, signatures: $sigs) { errors effects { status digest } } }',
+          'mutation($tx: Base64!, $sigs: [Base64!]!) { executeTransaction(transactionDataBcs: $tx, signatures: $sigs) { errors effects { status digest } } }',
           { tx: params.at(0), sigs: params.at(1) }
         );
-        var ex = d7 && d7.executeTransactionBlock;
+        var ex = d7 && d7.executeTransaction;
         if (ex && ex.errors && ex.errors.length) {
           throw new Error(ex.errors.join('; '));
         }
@@ -333,6 +334,7 @@
 
       throw new Error('Неподдерживаемый метод: ' + method);
     }
+
 
 
     function normalizeType(t) {
